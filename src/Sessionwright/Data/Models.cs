@@ -196,10 +196,31 @@ public partial class Group : Node
     [JsonIgnore] public ObservableCollection<Node> Children { get; } = [];
 }
 
+/// <summary>How a connection is made: a remote desktop, or a terminal over SSH.</summary>
+public enum ConnectionProtocol { Rdp, Ssh }
+
 public partial class Connection : Node
 {
     [ObservableProperty] private string _host = "";
     [ObservableProperty] private int _port = 3389;
+    /// <summary>Remote desktop unless said otherwise: left out of the file then, as before there was a choice.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Address))]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    private ConnectionProtocol _protocol;
+    /// <summary>
+    /// The account an SSH connection signs in with when it has no credential (signing in with a key needs a name, not
+    /// a password); null = this PC's user name, as ssh takes it.
+    /// </summary>
+    public string? SshUser { get; set; }
+    /// <summary>The private key file an SSH connection signs in with (ssh -i); null = the keys ssh finds itself.</summary>
+    public string? SshKeyFile { get; set; }
+    /// <summary>The SSH connection this one goes through (a jump host, ssh -J); null = directly.</summary>
+    public Guid? SshJumpId { get; set; }
+    /// <summary>Ports forwarded while its ssh runs, one a line as ssh names them: "L 5433:db:5432", "R 8080:localhost:3000", "D 1080".</summary>
+    public string? SshForwards { get; set; }
+    /// <summary>The port its protocol uses when none is given, which the address then leaves out.</summary>
+    public static int DefaultPort(ConnectionProtocol protocol) => protocol == ConnectionProtocol.Ssh ? 22 : 3389;
     [ObservableProperty] private bool _favorite;
     /// <summary>Place in the favorites as the user arranged them (dragged); equal places go by name.</summary>
     public int FavoriteOrder { get; set; }
@@ -262,7 +283,7 @@ public partial class Connection : Node
     /// <summary>Where its session window was last closed: it opens there again.</summary>
     public WindowPlacement? Placement { get; set; }
 
-    [JsonIgnore] public string Address => Port == 3389 ? Host : $"{Host}:{Port}";
+    [JsonIgnore] public string Address => Port == DefaultPort(Protocol) ? Host : $"{Host}:{Port}";
     [JsonIgnore] public string? AzureTip => AzureVm is { } vm ? Loc.Format("AzureLinkedTip", vm.Name, vm.ResourceGroup) : null;
     [JsonIgnore] public string Title => string.IsNullOrWhiteSpace(Name) ? Host : Name;
 
@@ -329,6 +350,20 @@ public class AppSettings
     public string QuickConnectKey { get; set; } = "Ctrl+Alt+F";
     /// <summary>Disconnect and sign out at once, without asking first.</summary>
     public bool SkipSessionConfirmations { get; set; }
+    /// <summary>The size of a terminal's text as the user set it (Ctrl with the wheel); null = the usual one.</summary>
+    public int? TerminalFontSize { get; set; }
+    /// <summary>A terminal whose session was left with "exit" closes its window instead of offering Reconnect.</summary>
+    public bool TerminalCloseOnExit { get; set; }
+    /// <summary>The keys of a terminal were shown and the user said they read them: not shown again.</summary>
+    public bool TerminalHintSeen { get; set; }
+    /// <summary>The terminal's cursor: "block" or "underline"; null = a bar.</summary>
+    public string? TerminalCursor { get; set; }
+    /// <summary>The terminal's cursor does not blink.</summary>
+    public bool TerminalCursorSteady { get; set; }
+    /// <summary>Several lines are pasted into a terminal without being shown and asked about first.</summary>
+    public bool TerminalPasteWithoutAsking { get; set; }
+    /// <summary>A terminal whose connection was lost is not connected again by itself.</summary>
+    public bool TerminalNoAutoReconnect { get; set; }
     public RdpOptions Rdp { get; set; } = new();
     /// <summary>Main window placement from the last session; null = default (centered).</summary>
     public WindowPlacement? MainPlacement { get; set; }

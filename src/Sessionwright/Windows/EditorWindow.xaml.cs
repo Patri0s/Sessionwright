@@ -73,6 +73,18 @@ public partial class EditorWindow : FluentWindow
         {
             HostBox.Text = c.Host;
             PortBox.Text = c.Port.ToString();
+            ProtocolBox.ItemsSource = new List<Choice> { new(ConnectionProtocol.Rdp, "RDP"), new(ConnectionProtocol.Ssh, "SSH") };
+            Choice.Select(ProtocolBox, c.Protocol);
+            SshUserBox.Text = c.SshUser ?? "";
+            SshKeyBox.Text = c.SshKeyFile ?? "";
+            // Through which other SSH connection, if any: one that is gone meanwhile reads as none.
+            SshJumpBox.ItemsSource = new[] { new Choice(Guid.Empty, Loc.Get("SshJumpNone")) }.Concat(Store.Data.Connections
+                .Where(o => o.Protocol == ConnectionProtocol.Ssh && o != c).OrderBy(o => o.Title, StringComparer.CurrentCultureIgnoreCase)
+                .Select(o => new Choice(o.Id, $"{o.Title}  ({o.Address})"))).ToList();
+            Choice.Select(SshJumpBox, c.SshJumpId ?? Guid.Empty);
+            if (SshJumpBox.SelectedIndex < 0) SshJumpBox.SelectedIndex = 0;
+            SshForwardsBox.Text = (c.SshForwards ?? "").Replace("\n", Environment.NewLine);
+            ShowProtocolFields();
             TagsBox.Text = c.Tags ?? "";
             MacBox.Text = c.Mac ?? "";
             _vm = c.AzureVm?.Clone();
@@ -168,7 +180,25 @@ public partial class EditorWindow : FluentWindow
         finally { _askingForNotes = false; }
     }
 
-    string Snapshot() => string.Join("\u001f", NameBox.Text, HostBox.Text, PortBox.Text, TagsBox.Text, MacBox.Text, NotesBox.Text,
+    // The other protocol's usual port, unless the user gave one of their own.
+    void ProtocolBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (e.RemovedItems is [Choice { Value: ConnectionProtocol was }] && Choice.Get(ProtocolBox) is ConnectionProtocol now
+            && PortBox.Text.Trim() == Connection.DefaultPort(was).ToString())
+            PortBox.Text = Connection.DefaultPort(now).ToString();
+        ShowProtocolFields();
+    }
+
+    // A terminal has no remote desktop settings: their tab goes, and the field for its own account comes.
+    void ShowProtocolFields()
+    {
+        var ssh = Choice.Get(ProtocolBox) is ConnectionProtocol.Ssh;
+        SshFields.Visibility = ssh ? Visibility.Visible : Visibility.Collapsed;
+        RdpTab.Visibility = ssh ? Visibility.Collapsed : Visibility.Visible;
+        SshTab.Visibility = ssh ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    string Snapshot() => string.Join("\u001f", NameBox.Text, HostBox.Text, PortBox.Text, ProtocolBox.SelectedIndex, SshUserBox.Text, SshKeyBox.Text, SshJumpBox.SelectedIndex, SshForwardsBox.Text, TagsBox.Text, MacBox.Text, NotesBox.Text,
         string.Join("\u001e", _links.Select(r => $"{r.Name.Text}\u001d{r.Url.Text}")),
         (Choice.Get(ParentBox) as Group)?.Id, (Choice.Get(CredentialBox) as Credential)?.Id,
         Choice.Get(AutoStartBox), AutoStartTimeBox.Text, Choice.Get(ShutDownAfterBox), InheritBox.IsChecked, _color,
@@ -187,6 +217,15 @@ public partial class EditorWindow : FluentWindow
             .ToList();
         CredentialBox.ItemsSource = items;
         Choice.Select(CredentialBox, selected);
+    }
+
+    // A private key: where OpenSSH keeps them, when that folder is there.
+    void SshKeyBrowse_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = Loc.Get("SshKeyFile"), CheckFileExists = true };
+        if (System.IO.Directory.Exists(folder)) dialog.InitialDirectory = folder;
+        if (dialog.ShowDialog(this) == true) SshKeyBox.Text = dialog.FileName;
     }
 
     void ManageCredentials_Click(object sender, RoutedEventArgs e)
@@ -597,7 +636,7 @@ void MoreInfo_Click(object sender, RoutedEventArgs e)
         var rdp = ownRdp ? Options.Read() : null;
         return new NodeForm
         {
-            Name = NameBox.Text, Host = HostBox.Text, Port = PortBox.Text, Tags = TagsBox.Text, Mac = MacBox.Text, Notes = NotesBox.Text, NotesLocked = _notesLocked,
+            Name = NameBox.Text, Host = HostBox.Text, Port = PortBox.Text, Protocol = Choice.Get(ProtocolBox) as ConnectionProtocol? ?? default, SshUser = SshUserBox.Text, SshKeyFile = SshKeyBox.Text, SshJumpId = Choice.Get(SshJumpBox) is Guid via && via != Guid.Empty ? via : null, SshForwards = SshForwardsBox.Text, Tags = TagsBox.Text, Mac = MacBox.Text, Notes = NotesBox.Text, NotesLocked = _notesLocked,
             Links = [.. _links.Select(r => (r.Name.Text, r.Url.Text))],
             ParentId = (Choice.Get(ParentBox) as Group)?.Id, CredentialId = (Choice.Get(CredentialBox) as Credential)?.Id, Color = _color,
             Rdp = rdp, RdpInvalid = ownRdp && rdp == null,
@@ -628,6 +667,7 @@ void MoreInfo_Click(object sender, RoutedEventArgs e)
             NodeField.Vpn => VpnBox,
             NodeField.Command => BeforeConnectCommandBox,
             NodeField.WaitMinutes => BeforeConnectWaitBox,
+            NodeField.SshForwards => SshForwardsBox,
             _ => SharedListBox,
         }, error.Message);
     }

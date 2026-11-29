@@ -205,6 +205,201 @@ public class StoreTests : IDisposable
         Assert.Equal(2, store.Search("sql").Count());
     }
 
+    // An SSH connection: its usual port is left out of the address, its protocol is in the file; a remote desktop
+    // is written as before there was a choice.
+    [Fact]
+    public void ProtocolIsSavedOnlyForSsh()
+    {
+        var store = Store.Load(File);
+        store.Data.Connections.Add(new Connection { Name = "Desktop", Host = "srv01" });
+        store.Data.Connections.Add(new Connection { Name = "Shell", Host = "lnx01", Port = 22, Protocol = ConnectionProtocol.Ssh });
+        store.Save();
+        var text = System.IO.File.ReadAllText(File);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "\"Protocol\""));
+        var shell = Store.Load(File).Data.Connections.Single(c => c.Name == "Shell");
+        Assert.Equal((ConnectionProtocol.Ssh, "lnx01"), (shell.Protocol, shell.Address));
+        Assert.Equal("lnx01:2222", new Connection { Host = "lnx01", Port = 2222, Protocol = ConnectionProtocol.Ssh }.Address);
+    }
+
+    // The command line for ssh.exe: a host that is no host name or address (from an import, a team's list) starts nothing.
+    [Theory]
+    [InlineData("lnx01", 22, "deploy", "\"ssh.exe\" -p 22 -o ServerAliveInterval=30 -l \"deploy\" -- lnx01")]
+    [InlineData("10.0.0.5", 2222, null, "\"ssh.exe\" -p 2222 -o ServerAliveInterval=30 -- 10.0.0.5")]
+    [InlineData("lnx01", 22, "CORP\\john smith", "\"ssh.exe\" -p 22 -o ServerAliveInterval=30 -l \"CORP\\john smith\" -- lnx01")]
+    [InlineData("x -oProxyCommand=calc.exe", 22, "deploy", null)]
+    [InlineData("-oProxyCommand=calc.exe", 22, "deploy", null)]
+    [InlineData("lnx01", 22, "a\" -oProxyCommand=calc.exe \"", null)]
+    [InlineData("lnx01", 0, "deploy", null)]
+    public void SshCommandLine(string host, int port, string? user, string? expected) =>
+        Assert.Equal(expected, Ssh.CommandLine("ssh.exe", host, port, user));
+
+    // A connection's key file: named to ssh and to scp, alone (IdentitiesOnly), with what the user wrote filled in.
+    [Fact]
+    public void NamesTheKeyFile()
+    {
+        Assert.Equal("\"ssh.exe\" -p 22 -o ServerAliveInterval=30 -i \"C:\\My keys\\id\" -o IdentitiesOnly=yes -l \"deploy\" -- lnx01",
+            Ssh.CommandLine("ssh.exe", "lnx01", 22, "deploy", @"C:\My keys\id"));
+        Assert.Equal(["-P", "22", "-i", @"C:\k\id", "-o", "IdentitiesOnly=yes", "-r", "--", "C:/a.txt", "deploy@lnx01:"],
+            Ssh.ScpArguments("lnx01", 22, "deploy", ["C:/a.txt"], @"C:\k\id"));
+        Assert.Null(Ssh.KeyPath("  "));
+        Assert.Null(Ssh.KeyPath(null));
+        Assert.Equal(@"C:\k\my id", Ssh.KeyPath(" \"C:\\k\\my id\" "));
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Assert.Equal(home + @"\.ssh\id_ed25519", Ssh.KeyPath(@"~\.ssh\id_ed25519"));
+        Assert.Equal(home + @"\.ssh\id_ed25519", Ssh.KeyPath(@"%USERPROFILE%\.ssh\id_ed25519"));
+    }
+
+    // The way through another server and the forwarded ports, as ssh takes them; what cannot be one is refused.
+    [Fact]
+    public void NamesTheJumpHostAndTheForwardedPorts()
+    {
+        Assert.Equal("deploy@bastion:2222", Ssh.JumpArgument("bastion", 2222, "deploy"));
+        Assert.Equal("[fd00::5]:22", Ssh.JumpArgument("fd00::5", 22, null));
+        Assert.Null(Ssh.JumpArgument("bastion", 22, "a,other"));
+        Assert.Null(Ssh.JumpArgument("x -oProxyCommand=calc.exe", 22, null));
+        Assert.Equal(["-L", "5433:db.internal:5432", "-R", "8080:localhost:3000", "-D", "1080", "-L", "127.0.0.1:8443:[fd00::5]:443"],
+            Ssh.Forwards("L 5433:db.internal:5432\r\n\r\n -R 8080:localhost:3000\nd1080\nL 127.0.0.1:8443:[fd00::5]:443"));
+        Assert.Empty(Ssh.Forwards(null)!);
+        Assert.Null(Ssh.Forwards("L 5433"));
+        Assert.Null(Ssh.Forwards("L 99999:db:5432"));
+        Assert.Null(Ssh.Forwards("L 5433:db:5432 -oProxyCommand=calc.exe"));
+        Assert.Null(Ssh.Forwards("X 1:a:2"));
+        Assert.Equal("\"ssh.exe\" -p 22 -o ServerAliveInterval=30 -J deploy@bastion:22 -o ExitOnForwardFailure=yes -L 5433:db:5432 -l \"app\" -- lnx01",
+            Ssh.CommandLine("ssh.exe", "lnx01", 22, "app", null, "deploy@bastion:22", ["-L", "5433:db:5432"]));
+        Assert.Equal(["-P", "22", "-J", "deploy@bastion:22", "-r", "--", "app@lnx01:/var/log/app.log", @"C:\Downloads"],
+            Ssh.ScpDownloadArguments("lnx01", 22, "app", " /var/log/app.log ", @"C:\Downloads", null, "deploy@bastion:22"));
+        Assert.Null(Ssh.ScpDownloadArguments("lnx01", 22, "app", "  ", @"C:\Downloads"));
+    }
+
+    // Whose password is asked for: the account by its whole name, with a space or a domain, not the end of another's.
+    [Fact]
+    public void TellsWhichAccountIsAskedAbout()
+    {
+        Assert.True(Ssh.AsksAbout("deploy@lnx01's password: ", "deploy"));
+        Assert.True(Ssh.AsksAbout("(demo@test.rebex.net) Password: ", "Demo"));
+        Assert.True(Ssh.AsksAbout(@"CORP\john smith@lnx01's password: ", @"CORP\john smith"));
+        Assert.False(Ssh.AsksAbout("xdeploy@lnx01's password: ", "deploy"));
+        Assert.False(Ssh.AsksAbout("jump@lnx01's password: ", "deploy"));
+    }
+
+    // The key of the server gone through reaches ssh in a config file of the window's own, which then takes in ssh's own.
+    [Fact]
+    public void WritesTheConfigForAJumpHostsKey()
+    {
+        Assert.Equal("# Written by Sessionwright for one terminal, at every connect: the key of the server it goes through.\n"
+            + "Match host bastion user CORP\\\\deploy\n    IdentityFile \"C:/My keys/id\"\n    IdentitiesOnly yes\n"
+            + "Match all\n    Include \"C:/Users/me/.ssh/config\"\n",
+            Ssh.JumpConfig("bastion", @"CORP\deploy", @"C:\My keys\id", [@"C:\Users\me\.ssh\config"]));
+        Assert.Equal("# Written by Sessionwright for one terminal, at every connect: the key of the server it goes through.\n"
+            + "Host fd00::5\n    IdentityFile \"C:/k/id\"\n    IdentitiesOnly yes\n", Ssh.JumpConfig("[fd00::5]", null, @"C:\k\id", []));
+        Assert.Equal("\"ssh.exe\" -F \"C:\\a b\\x.config\" -p 22 -o ServerAliveInterval=30 -J deploy@bastion:22 -- lnx01",
+            Ssh.CommandLine("ssh.exe", "lnx01", 22, null, null, "deploy@bastion:22", null, @"C:\a b\x.config"));
+        Assert.Equal(["-F", @"C:\x.config", "-P", "22", "-J", "deploy@bastion:22", "-r", "--", "C:/a.txt", "app@lnx01:"],
+            Ssh.ScpArguments("lnx01", 22, "app", ["C:/a.txt"], null, "deploy@bastion:22", @"C:\x.config"));
+    }
+
+    // The saved password answers only its own host's question: a jump host's is asked of the user.
+    [Theory]
+    [InlineData("deploy@lnx01's password: ", "lnx01", true)]
+    [InlineData("(demo@test.rebex.net) Password: ", "test.rebex.net", true)]
+    [InlineData("deploy@bastion's password: ", "lnx01", false)]
+    [InlineData("deploy@lnx01-jump's password: ", "lnx01", false)]
+    [InlineData("Enter passphrase for key 'C:/Users/x/.ssh/id_ed25519': ", "lnx01", false)]
+    [InlineData("Are you sure you want to continue connecting (yes/no/[fingerprint])? ", "lnx01", false)]
+    public void SavedPasswordOnlyForItsHost(string question, string host, bool own) => Assert.Equal(own, Ssh.AsksPasswordOf(question, host));
+
+    // OpenSSH's question about a new server, taken apart for the window that asks it.
+    [Fact]
+    public void ReadsTheHostKeyQuestion()
+    {
+        var question = "The authenticity of host 'test.rebex.net (194.108.117.16)' can't be established.\n"
+                       + "ED25519 key fingerprint is SHA256:d7Te2DHmvBNSWJNBWik2KbDTjmWtYHe2bvXTMM9lVg4.\n"
+                       + "This key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ";
+        Assert.Equal(new HostKeyQuestion("test.rebex.net (194.108.117.16)", "ED25519", "SHA256:d7Te2DHmvBNSWJNBWik2KbDTjmWtYHe2bvXTMM9lVg4"), Ssh.ParseHostKey(question));
+        Assert.Null(Ssh.ParseHostKey("Continue (yes/no)?"));
+        Assert.Equal("deploy", Ssh.AccountAsked("deploy@lnx01's password: "));
+        Assert.Equal("demo", Ssh.AccountAsked("(demo@test.rebex.net) Password: "));
+    }
+
+    // Why ssh ended, from its own last words.
+    [Theory]
+    [InlineData("logout", 0, SshEnd.Ended)]
+    [InlineData("deploy@lnx01: Permission denied (publickey,password).", 255, SshEnd.Denied)]
+    [InlineData("@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @ ... Host key verification failed.", 255, SshEnd.KeyChanged)]
+    [InlineData("Host key verification failed.", 255, SshEnd.NotTrusted)]
+    [InlineData("ssh: Could not resolve hostname nope: No such host is known.", 255, SshEnd.NoHost)]
+    [InlineData("ssh: connect to host 127.0.0.1 port 9: Connection refused", 255, SshEnd.Refused)]
+    [InlineData("ssh: connect to host 10.9.9.9 port 22: Connection timed out", 255, SshEnd.TimedOut)]
+    [InlineData("client_loop: send disconnect: Connection reset", 255, SshEnd.Lost)]
+    [InlineData("bind [127.0.0.1]:5433: Address already in use\r\nchannel_setup_fwd_listener_tcpip: cannot listen to port: 5433\r\nCould not request local forwarding.", 255, SshEnd.ForwardFailed)]
+    [InlineData("Error: remote port forwarding failed for listen port 8080", 255, SshEnd.ForwardFailed)]
+    [InlineData("CORP\\john smith@lnx01: Permission denied (publickey,password).", 255, SshEnd.Denied)]
+    // What ran in the session is not ssh's word: a command's own "Permission denied", then the shell left with its status.
+    [InlineData("ls: cannot open directory '/root': Permission denied\r\ndemo@lnx01:~$ exit\r\nlogout\r\nConnection to lnx01 closed.\r\n", 2, SshEnd.Ended)]
+    [InlineData("cat: notes: Permission denied\r\nConnection to lnx01 closed by remote host.\r\n", 255, SshEnd.Lost)]
+    [InlineData("a\nb\nc\nd\ne\nf\ng\nh\ndeploy@lnx01: Permission denied (publickey).\nx\ny\nz\n1\n2\n3\n4\n5", 1, SshEnd.Failed)]
+    [InlineData("something else", 3, SshEnd.Failed)]
+    public void NamesWhySshEnded(string said, int code, SshEnd why) => Assert.Equal(why, Ssh.Explain(said, code));
+
+    // The shell's name for itself goes into a window's title: cleaned, and never the console's own first one.
+    [Fact]
+    public void TakesTheShellsTitle()
+    {
+        Assert.Equal("demo@web01: ~/www", Ssh.ShellTitle(" demo@web01: ~/www\u0007\r\n"));
+        Assert.Null(Ssh.ShellTitle(@"C:\WINDOWS\System32\OpenSSH\ssh.exe"));
+        Assert.Null(Ssh.ShellTitle("  "));
+        Assert.Null(Ssh.ShellTitle(null));
+        Assert.Equal(71, Ssh.ShellTitle(new string('a', 200))!.Length);
+    }
+
+    // A console's first words are control sequences only: nothing to show a terminal for yet.
+    [Fact]
+    public void TellsWhenAConsoleHasSomethingToRead()
+    {
+        Assert.False(Ssh.Visible("\u001b[?9001h\u001b[?1004h\u001b[?25l\u001b[2J\u001b[m\u001b[H\u001b]0;C:\\WINDOWS\\System32\\OpenSSH\\ssh.exe\u0007\u001b[?25h"));
+        Assert.False(Ssh.Visible("\r\n  \u001b[1;1H"));
+        Assert.True(Ssh.Visible("\u001b[2J\u001b[HWelcome"));
+        Assert.True(Ssh.Visible("ssh: connect to host 10.0.0.1 port 22: Connection refused"));
+    }
+
+    // scp in its own console: its arguments quoted for it, its meter read, its last words kept as the reason.
+    [Fact]
+    public void ReadsScpsProgressAndQuotesItsArguments()
+    {
+        Assert.Equal("-r", Ssh.Quote("-r"));
+        Assert.Equal("\"C:\\My files\\a.txt\"", Ssh.Quote(@"C:\My files\a.txt"));
+        Assert.Equal("\"C:\\My files\\\\\"", Ssh.Quote(@"C:\My files\"));
+        Assert.Equal("\"a\\\"b\"", Ssh.Quote("a\"b"));
+        Assert.Equal("\"\"", Ssh.Quote(""));
+        Assert.Equal(("report.pdf", 45), Ssh.ScpProgress("\u001b[2K\rreport.pdf                45%  512KB   1.2MB/s   00:01 ETA"));
+        Assert.Equal(("b.zip", 100), Ssh.ScpProgress("a.txt 100% 1KB 1.0KB/s 00:00\r\nb.zip 100% 9MB 3.0MB/s 00:03\r\n"));
+        Assert.Null(Ssh.ScpProgress("\u001b]0;C:\\WINDOWS\\System32\\OpenSSH\\scp.exe\u0007"));
+        Assert.Equal("dest open \"./a.txt\": Permission denied", Ssh.ScpError("\u001b]0;C:\\WINDOWS\\System32\\OpenSSH\\scp.exe\u0007a.txt 0% 0 0.0KB/s --:-- ETA\r\n"
+            + "C:\\WINDOWS\\system32\\OpenSSH\\scp.exe: dest open \"./a.txt\": Permission denied\r\n"
+            + "C:\\WINDOWS\\system32\\OpenSSH\\scp.exe: failed to upload file C:/a.txt to .\r\n\u001b[?25h"));
+    }
+
+    // What a paste would run: its lines, a line break at the end not counted as one more.
+    [Fact]
+    public void CountsTheLinesOfAPaste()
+    {
+        Assert.Single(Ssh.PasteLines("ls -la"));
+        Assert.Single(Ssh.PasteLines("ls -la\r\n"));
+        Assert.Equal(["cd /tmp", "rm -rf *"], Ssh.PasteLines("cd /tmp\r\nrm -rf *\n"));
+        var many = Enumerable.Range(1, 9).Select(i => $"line {i}").ToList();
+        Assert.Equal("line 1\nline 2\nline 3\nline 4\nline 5\nline 6\n…", Ssh.PastePreview(many));
+    }
+
+    // scp's arguments: the files, then where to; an IPv6 address in brackets, no host that is none.
+    [Fact]
+    public void ScpArguments()
+    {
+        Assert.Equal(["-P", "22", "-r", "--", "C:/a b.txt", "C:/dir", "deploy@lnx01:"], Ssh.ScpArguments("lnx01", 22, "deploy", ["C:/a b.txt", "C:/dir"]));
+        Assert.Equal(["-P", "2222", "-r", "--", "C:/a.txt", "[fd00::5]:"], Ssh.ScpArguments("fd00::5", 2222, null, ["C:/a.txt"]));
+        Assert.Null(Ssh.ScpArguments("x -oProxyCommand=calc.exe", 22, "deploy", ["C:/a.txt"]));
+        Assert.Null(Ssh.ScpArguments("lnx01", 22, "deploy -oProxyCommand=calc.exe", ["C:/a.txt"]));
+    }
+
     [Fact]
     public void ImportRdp_ParsesAddressOptionsAndUser()
     {
@@ -285,12 +480,13 @@ public class StoreTests : IDisposable
               <Node Name="Prod" Type="Container" Expanded="true" Username="admin" Domain="CORP">
                 <Node Name="Web" Type="Connection" Hostname="web01" Port="3389" Protocol="RDP" InheritUsername="true" />
                 <Node Name="Ssh" Type="Connection" Hostname="lnx01" Port="22" Protocol="SSH2" />
+                <Node Name="Vnc" Type="Connection" Hostname="vnc01" Port="5900" Protocol="VNC" />
               </Node>
               <Node Name="Lab" Type="Connection" Hostname="lab01" Port="3390" Protocol="RDP" Username="admin" Domain="corp" />
             </mrng:Connections>
             """);
 
-        Assert.Equal(2, Importer.ImportMRemoteNG(store, xml, null).Added);
+        Assert.Equal(3, Importer.ImportMRemoteNG(store, xml, null).Added); // the remote desktops and the terminal, not VNC
 
         Assert.Single(store.Data.Credentials); // same user/domain reused (case-insensitive)
         var web = store.Data.Connections.Single(c => c.Name == "Web");
@@ -298,6 +494,9 @@ public class StoreTests : IDisposable
         Assert.Equal("admin", store.Resolve(web).Credential!.User);
         Assert.Equal("mRemoteNG / Prod", store.PathOf(web));
         Assert.Equal(3390, store.Data.Connections.Single(c => c.Name == "Lab").Port);
+        var ssh = store.Data.Connections.Single(c => c.Name == "Ssh");
+        Assert.Equal((ConnectionProtocol.Ssh, "lnx01", null), (ssh.Protocol, ssh.Address, ssh.Rdp));
+        Assert.Equal("admin", store.Resolve(ssh).Credential!.User); // its folder's account
     }
 
     [Fact]
@@ -306,7 +505,7 @@ public class StoreTests : IDisposable
         var store = Store.Load(File);
         var xml = XDocument.Parse("""
             <Connections>
-              <Node Name="Linux" Type="Container" Username="root"><Node Name="Ssh" Type="Connection" Hostname="lnx" Protocol="SSH2" /></Node>
+              <Node Name="Screens" Type="Container" Username="root"><Node Name="Vnc" Type="Connection" Hostname="lnx" Protocol="VNC" /></Node>
               <Node Name="" Type="Connection" Hostname="web01" Protocol="RDP" />
             </Connections>
             """);
@@ -314,7 +513,7 @@ public class StoreTests : IDisposable
         Assert.Equal(1, Importer.ImportMRemoteNG(store, xml, null).Added);
         var web = Assert.Single(store.Data.Connections);
         Assert.Equal(("", "web01"), (web.Name, web.Title));            // no name in the file: Title shows the host
-        Assert.Equal("mRemoteNG", Assert.Single(store.Data.Groups).Name); // SSH-only folder not created
+        Assert.Equal("mRemoteNG", Assert.Single(store.Data.Groups).Name); // a folder with nothing Sessionwright connects to (VNC) is not created
         Assert.Empty(store.Data.Credentials);                         // its "root" credential neither
 
         var again = Importer.ImportMRemoteNG(store, xml, null);        // re-import

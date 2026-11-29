@@ -159,6 +159,8 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="12" />
                                     <ColumnDefinition Width="110" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="110" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
                                     <TextBlock Text="{l:L Host}" Style="{StaticResource FieldLabel}" />
@@ -166,6 +168,11 @@
                                                 TextChanged="HostBox_TextChanged" LostFocus="HostBox_LostFocus" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
+                                    <TextBlock Text="{l:L Protocol}" Style="{StaticResource FieldLabel}" />
+                                    <ComboBox x:Name="ProtocolBox" AutomationProperties.Name="{l:L Protocol}" HorizontalAlignment="Stretch"
+                                              SelectionChanged="ProtocolBox_SelectionChanged" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
                                     <TextBlock Text="{l:L Port}" Style="{StaticResource FieldLabel}" />
                                     <ui:TextBox x:Name="PortBox" AutomationProperties.Name="{l:L Port}" />
                                 </StackPanel>
@@ -194,6 +201,23 @@
                                        ToolTip="{l:L Credentials}" AutomationProperties.Name="{l:L Credentials}" />
                         </Grid>
                         <TextBlock x:Name="CredentialInherited" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                        <!-- An SSH connection: who signs in when no credential is chosen (a key needs a name, not a password) -->
+                        <StackPanel x:Name="SshFields" Visibility="Collapsed">
+                            <TextBlock Text="{l:L SshUser}" Style="{StaticResource FieldLabel}" />
+                            <ui:TextBox x:Name="SshUserBox" PlaceholderText="{l:L SshUserPlaceholder}" AutomationProperties.Name="{l:L SshUser}" />
+                            <TextBlock Text="{l:L SshUserHint}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                            <TextBlock Text="{l:L SshKeyFile}" Style="{StaticResource FieldLabel}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox x:Name="SshKeyBox" PlaceholderText="{l:L SshKeyFilePlaceholder}" AutomationProperties.Name="{l:L SshKeyFile}" />
+                                <ui:Button Grid.Column="1" Margin="8,0,0,0" Icon="{ui:SymbolIcon FolderOpen24}" Click="SshKeyBrowse_Click"
+                                           ToolTip="{l:L Browse}" AutomationProperties.Name="{l:L Browse}" />
+                            </Grid>
+                            <TextBlock Text="{l:L SshKeyFileHint}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                        </StackPanel>
 
                         <!-- A group only: one choice of where its connections come from, instead of two settings on two tabs
                              that make little sense together -->
@@ -345,7 +369,22 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="{l:L TabRdp}">
+            <!-- An SSH connection's own: the way to the server (through another one) and the ports it forwards -->
+            <TabItem x:Name="SshTab" Header="SSH" Visibility="Collapsed">
+                <ScrollViewer Padding="8,0,8,16" VerticalScrollBarVisibility="Auto">
+                    <StackPanel TextBoxBase.TextChanged="Field_Changed" Selector.SelectionChanged="Field_Changed">
+                        <TextBlock Text="{l:L SshJump}" Style="{StaticResource FieldLabel}" />
+                        <ComboBox x:Name="SshJumpBox" AutomationProperties.Name="{l:L SshJump}" />
+                        <TextBlock Text="{l:L SshJumpHint}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                        <TextBlock Text="{l:L SshForwards}" Style="{StaticResource FieldLabel}" />
+                        <ui:TextBox x:Name="SshForwardsBox" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="92" VerticalContentAlignment="Top"
+                                    FontFamily="Cascadia Mono, Consolas" PlaceholderText="L 5433:db.internal:5432" AutomationProperties.Name="{l:L SshForwards}" />
+                        <TextBlock Text="{l:L SshForwardsHint}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem x:Name="RdpTab" Header="{l:L TabRdp}">
                 <ScrollViewer Padding="8,0,8,16" VerticalScrollBarVisibility="Auto">
                     <StackPanel TextBoxBase.TextChanged="Field_Changed" Selector.SelectionChanged="Field_Changed">
                         <CheckBox x:Name="InheritBox" Content="{l:L InheritRdp}" Checked="InheritBox_Changed" Unchecked="InheritBox_Changed" Margin="0,10,0,0" />

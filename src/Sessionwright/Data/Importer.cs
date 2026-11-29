@@ -144,7 +144,7 @@ public static partial class Importer
         var target = store.Data.Groups.FirstOrDefault(g => g.Id == parentId);
         var defaults = store.Inherited(target, n => n.Rdp).Value ?? store.Data.Settings.Rdp;
 
-        // Groups are created when the first connection needs them: no empty folders from non-RDP branches.
+        // Groups are created when the first connection needs them: no empty folders from branches of other protocols.
         Walk(root, new Lazy<Guid?>(() => batch.Group(null, "mRemoteNG", parentId).Id), new Dictionary<string, string>(), "");
 
         void Walk(XElement parent, Lazy<Guid?> group, Dictionary<string, string> inherited, string inheritedDomain)
@@ -180,13 +180,15 @@ public static partial class Importer
                     }).Id);
                     Walk(e, g, settings, domain);
                 }
-                else if (Attr("Type") == "Connection" && Attr("Protocol") is "" or "RDP" && Attr("Hostname") is { Length: > 0 } host)
+                // Remote desktops and terminals (SSH); the rest (VNC, Telnet, web pages) Sessionwright does not connect to.
+                else if (Attr("Type") == "Connection" && Attr("Protocol") is "" or "RDP" or "SSH2" or "SSH1" && Attr("Hostname") is { Length: > 0 } host)
                 {
+                    var protocol = Attr("Protocol") is "SSH2" or "SSH1" ? ConnectionProtocol.Ssh : ConnectionProtocol.Rdp;
                     batch.AddUnlessDuplicate(new Connection
                     {
-                        Name = Attr("Name"), Host = host,
-                        Port = int.TryParse(Attr("Port"), out var p) && p is >= 1 and <= 65535 ? p : 3389,
-                        ParentId = group.Value, CredentialId = Credential(), Notes = notes, Rdp = rdp,
+                        Name = Attr("Name"), Host = host, Protocol = protocol,
+                        Port = int.TryParse(Attr("Port"), out var p) && p is >= 1 and <= 65535 ? p : Connection.DefaultPort(protocol),
+                        ParentId = group.Value, CredentialId = Credential(), Notes = notes, Rdp = protocol == ConnectionProtocol.Rdp ? rdp : null,
                         Favorite = IsTrue(Attr("Favorite")),
                     });
                 }
@@ -560,11 +562,15 @@ public static partial class Importer
             if (vm != null) (vm.ShutdownOriginal, vm.ShutdownRestoreAfter, vm.ShutdownSkipped, vm.AutoStartedOn) = (null, null, false, null);
             Warn(batch.Result, c.Title, c.Rdp);
             if (Schedules(c.AutoStart, c.ShutDownVmAfter)) batch.Result.Warnings.Add(Loc.Format("ImportWarnSchedule", c.Title));
+            // Ports forwarded while connected open this PC or the server to each other: kept only when they read as
+            // forwards, and said, so that they are looked at before the first connect.
+            var forwards = c.Protocol == ConnectionProtocol.Ssh && Ssh.Forwards(c.SshForwards) is { Count: > 0 } ? c.SshForwards : null;
+            if (forwards != null) batch.Result.Warnings.Add(Loc.Format("ImportWarnForwards", c.Title));
             batch.Add(new Connection
             {
-                Id = c.Id, Name = c.Name ?? "", Host = c.Host, Port = c.Port is >= 1 and <= 65535 ? c.Port : 3389,
+                Id = c.Id, Name = c.Name ?? "", Host = c.Host, Port = c.Port is >= 1 and <= 65535 ? c.Port : Connection.DefaultPort(c.Protocol),
                 ParentId = GroupFor(c.ParentId)?.Id ?? parentId, CredentialId = Credential(c.CredentialId),
-                Rdp = c.Rdp?.Clone(), Notes = c.Notes, Links = c.Links?.Select(l => l.Clone()).ToList(), Tags = c.Tags, Mac = WakeOnLan.ParseMac(c.Mac) is { } mac ? WakeOnLan.Format(mac) : null, Favorite = c.Favorite, Color = c.Color, AzureVm = vm, AutoStart = c.AutoStart?.Clone(), ShutDownVmAfter = c.ShutDownVmAfter,
+                Rdp = c.Rdp?.Clone(), Notes = c.Notes, Links = c.Links?.Select(l => l.Clone()).ToList(), Tags = c.Tags, Mac = WakeOnLan.ParseMac(c.Mac) is { } mac ? WakeOnLan.Format(mac) : null, Favorite = c.Favorite, Color = c.Color, Protocol = c.Protocol, SshUser = c.SshUser, SshKeyFile = c.SshKeyFile, SshJumpId = c.SshJumpId, SshForwards = forwards, AzureVm = vm, AutoStart = c.AutoStart?.Clone(), ShutDownVmAfter = c.ShutDownVmAfter,
                 Order = c.Order, FavoriteOrder = c.FavoriteOrder, BeforeConnect = Before(c.BeforeConnect), Synced = c.Synced && vm != null,
             });
         }

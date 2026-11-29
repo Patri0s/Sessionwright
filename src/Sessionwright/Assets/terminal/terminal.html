@@ -1,0 +1,361 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+/*XTERM_CSS*/
+/* Cascadia Mono with the Nerd Font icons (prompts such as Oh My Posh draw with them), brought along: it need not be
+   installed. Served by Sessionwright (SshWindow), all its weights in one file. */
+@font-face { font-family: "Sessionwright Nerd"; src: url("https://terminal.sessionwright.invalid/font.woff2") format("woff2"); font-weight: 200 700; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg, #1c1c1c); }
+/* Room around the text: it does not start at the window's edge. */
+#terminal { position: absolute; inset: 8px 4px 6px 14px; transition: opacity .2s; }
+/* An ended session: still readable, plainly no longer live. */
+body.ended #terminal { opacity: .55; }
+/* A word in the corner that something happened (copied): gone by itself. */
+#note { position: absolute; right: 22px; bottom: 12px; padding: 4px 11px; border-radius: 6px; pointer-events: none;
+  font: 12px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--fg, #ddd); background: var(--note, rgba(90, 90, 90, .9));
+  opacity: 0; transition: opacity .15s; }
+#note.on { opacity: 1; }
+/* In the terminal's place while there is nothing to show in it: the stage of connecting, or why it cannot be. Drawn
+   here, not by the window: a web view that is hidden does not know its size, and ssh would be started with a wrong one. */
+#status { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px;
+  text-align: center; font: 14px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--fg, #ddd); background: var(--bg, #1c1c1c); z-index: 15; }
+#status.on { display: flex; }
+#statusRing { width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--edge, rgba(255, 255, 255, .1)); border-top-color: var(--accent, #2b8af2);
+  animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#statusIcon svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; opacity: .55; }
+#statusText { max-width: 440px; opacity: .8; white-space: pre-wrap; }
+/* Files dragged over the terminal: where they would go, said over it. */
+#drop { position: absolute; inset: 10px; display: none; align-items: center; justify-content: center; padding: 24px; text-align: center; border-radius: 10px;
+  font: 15px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--fg, #ddd); background: var(--panel, #2c2c2c); opacity: .93;
+  border: 2px dashed var(--accent, #2b8af2); pointer-events: none; z-index: 25; }
+body.drop #drop { display: flex; }
+/* A copy to the server on its way: what, and how far when scp says. */
+#send { position: absolute; left: 14px; bottom: 10px; width: 340px; max-width: 70vw; display: none; padding: 9px 12px 10px; border-radius: 7px; box-sizing: border-box;
+  font: 12px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--fg, #ddd); background: var(--panel, #2c2c2c);
+  border: 1px solid var(--edge, rgba(255, 255, 255, .1)); box-shadow: 0 4px 14px rgba(0, 0, 0, .28); z-index: 20; }
+#send.on { display: block; }
+#sendText { display: flex; gap: 10px; }
+#sendName { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sendBar { position: relative; height: 3px; margin-top: 7px; border-radius: 2px; overflow: hidden; background: var(--edge, rgba(255, 255, 255, .1)); }
+#sendFill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 2px; background: var(--accent, #2b8af2); transition: width .2s; }
+#send.any #sendFill { width: 30%; animation: sendAny 1.4s ease-in-out infinite; }
+@keyframes sendAny { 0% { left: -30%; } 100% { left: 100%; } }
+/* Search (Ctrl+Shift+F): a small bar in the corner, over the text it searches. */
+#find { position: absolute; top: 8px; right: 22px; display: none; align-items: center; gap: 2px; padding: 4px 4px 4px 6px; border-radius: 7px;
+  font: 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--fg, #ddd); background: var(--panel, #2c2c2c);
+  border: 1px solid var(--edge, rgba(255, 255, 255, .1)); box-shadow: 0 4px 14px rgba(0, 0, 0, .28); z-index: 20; }
+#find.on { display: flex; }
+#find input { width: 190px; padding: 4px 7px; border: 0; border-radius: 4px; outline: none; font: inherit; color: inherit; background: var(--bg, #1c1c1c); }
+#find input:focus { box-shadow: 0 0 0 1px var(--accent, #2b8af2); }
+#findCount { min-width: 44px; padding: 0 6px; text-align: center; font-size: 12px; opacity: .75; white-space: nowrap; }
+#find button { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 4px; font: inherit; color: inherit; background: transparent; cursor: default; }
+#find button:hover { background: var(--edge, rgba(255, 255, 255, .1)); }
+/* A thin scroll bar in the window's own shade, without arrows, there only while the pointer is over the terminal. */
+.xterm .xterm-viewport::-webkit-scrollbar { width: 12px; }
+.xterm .xterm-viewport::-webkit-scrollbar-button { display: none; }
+.xterm .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
+.xterm .xterm-viewport::-webkit-scrollbar-thumb { background-color: transparent; border: 4px solid transparent; border-radius: 6px; background-clip: content-box; }
+.xterm:hover .xterm-viewport::-webkit-scrollbar-thumb { background-color: var(--thumb, rgba(255, 255, 255, .28)); }
+.xterm .xterm-viewport::-webkit-scrollbar-thumb:hover { border-width: 3px; }
+.xterm .xterm-selection div { border-radius: 2px; }
+</style>
+</head>
+<body>
+<div id="terminal"></div>
+<div id="note"></div>
+<div id="status" class="on"><div id="statusRing"></div><div id="statusIcon"></div><div id="statusText"></div></div>
+<div id="drop"></div>
+<div id="send"><div id="sendText"><span id="sendName"></span><span id="sendPercent"></span></div><div id="sendBar"><div id="sendFill"></div></div></div>
+<div id="find"><input id="findText" spellcheck="false" autocomplete="off"><span id="findCount"></span><button id="findPrev">&#8593;</button><button id="findNext">&#8595;</button><button id="findClose">&#10005;</button></div>
+<script>/*XTERM_JS*/</script>
+<script>/*FIT_JS*/</script>
+<script>/*SEARCH_JS*/</script>
+<script>
+// The page of a terminal window: xterm.js draws what ssh prints and hands over what is typed. Sessionwright (SshWindow)
+// is on the other side of chrome.webview: {o} output (base64), {p} text to paste, {theme, thumb, fontSize}, {focus} come
+// in; {t:'in'}, {t:'size'}, {t:'copy'}, {t:'paste'}, {t:'font'}, {t:'link'}, {t:'files'}, {t:'title'}, {t:'ready'} and the keys
+// Sessionwright acts on (full screen, switching sessions) go out.
+const DefaultSize = 14;
+// A Nerd Font of the user's own first, then the one brought along, then what Windows has.
+const Own = '"CaskaydiaCove Nerd Font Mono", "CaskaydiaMono Nerd Font", "Cascadia Mono NF"';
+const Plain = '"Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace';
+const term = new Terminal({
+  fontFamily: Own + ', ' + Plain, fontSize: DefaultSize,
+  // Light text on a dark page is drawn heavier than dark on light: the weight comes with the theme (see SshWindow).
+  fontWeight: '400', fontWeightBold: '600', lineHeight: 1.15,
+  cursorStyle: 'bar', cursorWidth: 2, cursorBlink: true, cursorInactiveStyle: 'outline',
+  scrollback: 10000,
+  allowProposedApi: true, // the search marks what it found (decorations)
+});
+const fit = new FitAddon.FitAddon();
+term.loadAddon(fit);
+term.open(document.getElementById('terminal'));
+const send = message => chrome.webview.postMessage(message);
+// The font brought along, once it is there: the terminal measures its cells anew when the family changes.
+document.fonts.load(DefaultSize + 'px "Sessionwright Nerd"').then(faces => {
+  send({ t: 'nerd', n: faces.length });
+  if (faces.length === 0) return;
+  term.options.fontFamily = Own + ', "Sessionwright Nerd", ' + Plain;
+  fit.fit();
+}).catch(() => send({ t: 'nerd', n: 0 }));
+const statusBox = document.getElementById('status');
+// Nothing typed reaches ssh while the stage covers the terminal: the keys would go where nobody sees them.
+term.onData(data => { if (!statusBox.classList.contains('on')) send({ t: 'in', d: data }); });
+term.onResize(size => send({ t: 'size', c: size.cols, r: size.rows }));
+// What the shell calls itself (user@host: folder): Sessionwright shows it in the window's title.
+term.onTitleChange(title => send({ t: 'title', d: title }));
+// A full-screen program switched to its own screen, or left it: clearing the terminal means nothing meanwhile.
+term.buffer.onBufferChange(buffer => send({ t: 'alt', v: buffer.type === 'alternate' }));
+// The size follows the window once it has settled, not through every step of a drag or of going full screen: ssh's
+// console redraws its screen for each size it is told, and a redraw for a size already left lands in the wrong rows
+// (the same lines twice in what scrolled away).
+let fitTimer = 0;
+new ResizeObserver(() => {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => fit.fit(), 120);
+}).observe(document.body);
+
+// Copying drops the selection, so nothing shows that it worked: a word in the corner says so for a moment.
+let copiedWord = 'Copied';
+let noteTimer = 0;
+function note(text) {
+  const el = document.getElementById('note');
+  el.textContent = text;
+  el.classList.add('on');
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => el.classList.remove('on'), 1200);
+}
+function copy() {
+  const text = term.getSelection();
+  if (!text) return;
+  send({ t: 'copy', d: text });
+  term.clearSelection();
+  note(copiedWord);
+}
+// Search in what the terminal holds (also what scrolled away): Ctrl+Shift+F, as in Windows Terminal; Ctrl+F is the
+// shell's own. Enter goes to the next match (upwards, the newest first), Shift+Enter back, Esc closes.
+const search = new SearchAddon.SearchAddon();
+term.loadAddon(search);
+const findBox = document.getElementById('find'), findText = document.getElementById('findText'), findCount = document.getElementById('findCount');
+let marks = { matchBackground: '#5C4A12', activeMatchBackground: '#B8740F', matchOverviewRuler: '#5C4A12', activeMatchColorOverviewRuler: '#B8740F' };
+function find(back, typing) {
+  if (!findText.value) { search.clearDecorations(); findCount.textContent = ''; return; }
+  const options = { decorations: marks, incremental: typing };
+  if (back) search.findNext(findText.value, options); else search.findPrevious(findText.value, options);
+}
+search.onDidChangeResults(r => findCount.textContent = !findText.value ? '' : r.resultCount === 0 ? '0' : r.resultIndex < 0 ? r.resultCount : (r.resultIndex + 1) + ' / ' + r.resultCount);
+function openFind() {
+  const selected = term.getSelection();
+  if (selected && !selected.includes('\n')) findText.value = selected;
+  findBox.classList.add('on');
+  findText.focus();
+  findText.select();
+  find(false, true);
+}
+function closeFind() {
+  findBox.classList.remove('on');
+  search.clearDecorations();
+  term.focus();
+}
+findText.addEventListener('input', () => find(false, true));
+findText.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { find(e.shiftKey, false); e.preventDefault(); }
+  else if (e.key === 'Escape' || (e.ctrlKey && e.shiftKey && e.code === 'KeyF')) { closeFind(); e.preventDefault(); }
+  else if (e.key === 'F11') { send({ t: 'fullscreen' }); e.preventDefault(); }
+});
+document.getElementById('findPrev').addEventListener('click', () => find(false, false));
+document.getElementById('findNext').addEventListener('click', () => find(true, false));
+document.getElementById('findClose').addEventListener('click', closeFind);
+
+// Everything there is to read, from the first line with text to the end of the last one: not the empty rows of a
+// terminal taller than what it holds.
+function selectAll() {
+  const buffer = term.buffer.active;
+  let first = -1, last = -1, end = 0;
+  for (let y = 0; y < buffer.length; y++) {
+    const line = buffer.getLine(y), text = line ? line.translateToString(true) : '';
+    if (!text.trim()) continue;
+    if (first < 0) first = y;
+    last = y;
+    for (let x = line.length - 1; x >= 0; x--) {
+      const cell = line.getCell(x);
+      if (cell && cell.getChars().trim()) { end = x + Math.max(1, cell.getWidth()); break; }
+    }
+  }
+  if (first < 0) term.clearSelection(); else term.select(0, first, (last - first) * term.cols + end);
+}
+
+// Every paste goes through Sessionwright (also Shift+Insert and the browser's own): it asks before lines are pasted.
+// The search box takes its own.
+document.addEventListener('paste', e => {
+  if (e.target === findText) return;
+  e.preventDefault();
+  e.stopPropagation();
+  send({ t: 'paste' });
+}, true);
+
+// The text's size: Ctrl with the wheel, Ctrl+Plus / Minus, Ctrl+0 for the usual one. Sessionwright keeps it.
+function setSize(size, tell) {
+  size = Math.max(8, Math.min(32, Math.round(size)));
+  if (size === term.options.fontSize) return;
+  term.options.fontSize = size;
+  fit.fit();
+  if (tell) send({ t: 'font', n: size });
+}
+document.addEventListener('wheel', e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  setSize(term.options.fontSize + (e.deltaY < 0 ? 1 : -1), true);
+}, { passive: false, capture: true });
+
+term.attachCustomKeyEventHandler(e => {
+  if (e.type !== 'keydown') return true;
+  if (e.code === 'F11') { send({ t: 'fullscreen' }); return false; }
+  // As in a remote desktop session: Ctrl+Alt+Left / Right go to the session before or after, Ctrl+Alt+Down shows all.
+  if (e.ctrlKey && e.altKey && !e.shiftKey) {
+    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { send({ t: 'switch', n: e.code === 'ArrowLeft' ? -1 : 1 }); return false; }
+    if (e.code === 'ArrowDown') { send({ t: 'switcher' }); return false; }
+  }
+  if (e.ctrlKey && !e.altKey && !e.shiftKey) {
+    if (e.code === 'Equal' || e.code === 'NumpadAdd') { setSize(term.options.fontSize + 1, true); return false; }
+    if (e.code === 'Minus' || e.code === 'NumpadSubtract') { setSize(term.options.fontSize - 1, true); return false; }
+    if (e.code === 'Digit0' || e.code === 'Numpad0') { setSize(DefaultSize, true); return false; }
+    // As in Windows Terminal: Ctrl+C copies what is selected, and only without a selection is the terminal's own
+    // (interrupt); Ctrl+V pastes (its old meaning, "the next key as it is", few use; Ctrl+Q does the same in vim).
+    if (e.code === 'KeyC' && term.hasSelection()) { copy(); return false; }
+    if (e.code === 'KeyV') { e.preventDefault(); send({ t: 'paste' }); return false; }
+  }
+  // With Shift too, as terminals on Linux have it.
+  if (e.ctrlKey && e.shiftKey && !e.altKey) {
+    if (e.code === 'KeyC') { copy(); return false; }
+    if (e.code === 'KeyV') { send({ t: 'paste' }); return false; }
+    if (e.code === 'KeyF') { e.preventDefault(); openFind(); return false; }
+    // Ctrl+A alone is the shell's (the start of the line; screen's own key): with Shift, as in Windows Terminal.
+    if (e.code === 'KeyA') { e.preventDefault(); selectAll(); return false; }
+  }
+  return true;
+});
+// The right button opens Sessionwright's menu (copy, paste and the rest): acting on it at once pasted by accident.
+document.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  send({ t: 'menu' });
+});
+term.onSelectionChange(() => send({ t: 'sel', v: term.hasSelection() }));
+
+// Web addresses in what the server prints: underlined under the pointer, opened on this PC with Ctrl and a click (a
+// plain click stays the terminal's, for selecting).
+term.registerLinkProvider({
+  provideLinks(y, callback) {
+    const line = term.buffer.active.getLine(y - 1);
+    const links = [];
+    for (const match of (line ? line.translateToString(true) : '').matchAll(/https?:\/\/[^\s<>"'`]+/g)) {
+      const url = match[0].replace(/[.,;:!?)\]]+$/, '');
+      links.push({
+        range: { start: { x: match.index + 1, y }, end: { x: match.index + url.length, y } }, text: url,
+        activate: (event, text) => { if (event.ctrlKey) send({ t: 'link', d: text }); },
+      });
+    }
+    callback(links.length > 0 ? links : undefined);
+  },
+});
+
+// Files dropped on the terminal: handed to Sessionwright with their paths (a page alone sees only their names), which
+// copies them to the server.
+document.addEventListener('dragover', e => e.preventDefault());
+// While files are over the terminal it says where they would go (enter and leave come for every element crossed:
+// counted, so the note does not flicker).
+let dragDepth = 0;
+const hasFiles = e => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+document.addEventListener('dragenter', e => {
+  if (hasFiles(e) && ++dragDepth === 1) document.body.classList.add('drop');
+});
+document.addEventListener('dragleave', e => {
+  if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('drop'); }
+});
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove('drop');
+  if (e.dataTransfer && e.dataTransfer.files.length > 0) chrome.webview.postMessageWithAdditionalObjects({ t: 'files' }, e.dataTransfer.files);
+});
+chrome.webview.addEventListener('message', e => {
+  const m = e.data;
+  if (m.o) term.write(Uint8Array.from(atob(m.o), c => c.charCodeAt(0)));
+  else if (m.p !== undefined) term.paste(m.p);
+  else if (m.theme) {
+    term.options.theme = m.theme;
+    document.documentElement.style.setProperty('--bg', m.theme.background);
+    document.documentElement.style.setProperty('--thumb', m.thumb);
+    document.documentElement.style.setProperty('--fg', m.theme.foreground);
+    document.documentElement.style.setProperty('--note', m.note);
+    document.documentElement.style.setProperty('--panel', m.light ? '#fbfbfb' : '#2c2c2c');
+    document.documentElement.style.setProperty('--edge', m.light ? 'rgba(0, 0, 0, .12)' : 'rgba(255, 255, 255, .1)');
+    if (m.copied) copiedWord = m.copied;
+    document.documentElement.style.setProperty('--accent', m.theme.cursor);
+    // What the search found, in a shade that reads on this page; the one it stands on stronger.
+    marks = m.light
+      ? { matchBackground: '#F4E3A1', activeMatchBackground: '#F0A53C', matchOverviewRuler: '#F4E3A1', activeMatchColorOverviewRuler: '#F0A53C' }
+      : { matchBackground: '#5C4A12', activeMatchBackground: '#B8740F', matchOverviewRuler: '#5C4A12', activeMatchColorOverviewRuler: '#B8740F' };
+    if (m.words) {
+      findText.placeholder = m.words.find;
+      document.getElementById('findPrev').title = m.words.previous;
+      document.getElementById('findNext').title = m.words.next;
+      document.getElementById('findClose').title = m.words.close;
+      document.getElementById('drop').textContent = m.words.drop;
+    }
+    if (m.weight) term.options.fontWeight = m.weight;
+    if (m.fontSize) setSize(m.fontSize, false);
+    if (m.cursorStyle) term.options.cursorStyle = m.cursorStyle;
+    term.options.cursorBlink = m.cursorBlink !== false;
+  }
+  else if (m.cmd === 'copy') copy();
+  else if (m.cmd === 'find') openFind();
+  else if (m.status !== undefined) {
+    statusBox.classList.toggle('on', !!m.status);
+    if (m.status) {
+      document.getElementById('statusText').textContent = m.status.text;
+      document.getElementById('statusRing').style.display = m.status.busy ? '' : 'none';
+      document.getElementById('statusIcon').innerHTML = m.status.busy ? '' : m.status.warning
+        ? '<svg viewBox="0 0 24 24"><path d="M12 3.5 21.5 20h-19z M12 10v4.5 M12 17.2v.1"/></svg>'
+        : '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5 M12 16.2v.1"/></svg>';
+    }
+    else term.focus();
+  }
+  else if (m.send !== undefined) {
+    const box = document.getElementById('send'), known = !!m.send && m.send.percent !== null;
+    box.classList.toggle('on', !!m.send);
+    box.classList.toggle('any', !known);
+    if (m.send) {
+      document.getElementById('sendName').textContent = m.send.text;
+      document.getElementById('sendPercent').textContent = known ? m.send.percent + '%' : '';
+      document.getElementById('sendFill').style.width = known ? m.send.percent + '%' : '';
+    }
+  }
+  else if (m.ended !== undefined) document.body.classList.toggle('ended', m.ended);
+  else if (m.cmd === 'selectAll') selectAll();
+  else if (m.cmd === 'clear') term.clear();
+  else if (m.cmd === 'size') setSize(m.n === 0 ? DefaultSize : term.options.fontSize + m.n, true);
+  else if (m.focus) { if (findBox.classList.contains('on')) findText.focus(); else term.focus(); }
+});
+// Ready once the page is really shown: before that it does not know its size (a hidden web view reports another),
+// and ssh is started with the size said here. After a while all the same: a window opened minimized is not shown.
+let readied = false;
+function ready() {
+  const shown = document.visibilityState === 'visible';
+  if (shown) fit.fit(); // also later, when a window that started hidden is shown: the size goes out by itself then
+  if (readied) return;
+  readied = true;
+  term.focus();
+  // Not shown after all this time: without a size (the one it would say is not its own), ssh starts with the usual one.
+  send(shown ? { t: 'ready', c: term.cols, r: term.rows } : { t: 'ready' });
+}
+const whenShown = () => { if (document.visibilityState === 'visible') setTimeout(ready, 150); };
+document.addEventListener('visibilitychange', whenShown);
+whenShown();
+setTimeout(ready, 3000);
+</script>
+</body>
+</html>
