@@ -15,6 +15,11 @@ static class WhatsNew
     /// </summary>
     internal static readonly (string Day, (string En, string Pl)[] Items)[] Entries =
     [
+        ("2026-11-29",
+        [
+            ("Signing out by typing is surer: Run is told from Start by its size (in a small session window it was mistaken for Start, and the sign-out was then not forced), Win+R and a key that did not arrive are tried again, and nothing is left typed in the session when it fails. A machine in Azure is signed out through Azure before a failure is reported.",
+             "Wylogowanie przez wpisywanie jest pewniejsze: okno Uruchom jest odróżniane od Start po rozmiarze (w małym oknie sesji było brane za Start i wylogowanie nie było wtedy wymuszane), Win+R i klawisz, który nie dotarł, są ponawiane, a po niepowodzeniu w sesji nie zostaje wpisany tekst. Maszyna w Azure jest wylogowywana przez Azure, zanim pojawi się komunikat o błędzie."),
+        ]),
         ("2026-11-24.2",
         [
             ("Files and folders dragged from this PC onto a session go where they are dropped there: onto its desktop or into an open folder, copied by Windows there with its own progress. They go through the shared clipboard, so it must be on for the connection.",

@@ -173,9 +173,49 @@ public sealed partial class RdpSession
     double BlackFraction() => Sample() is { } points ? points.Count(p => (p & 0xFF) <= 3 && ((p >> 8) & 0xFF) <= 3 && ((p >> 16) & 0xFF) <= 3) / (double)points.Length : -1;
 
     /// <summary>Share of grid points whose color changed clearly between two samples.</summary>
+    const int SampleColumns = 32, SampleRows = 18;
+    System.Drawing.Size _sampled; // the size of what Sample last read, in pixels
+
+    static bool Differs(int a, int b) =>
+        Math.Abs((a & 0xFF) - (b & 0xFF)) + Math.Abs(((a >> 8) & 0xFF) - ((b >> 8) & 0xFF)) + Math.Abs(((a >> 16) & 0xFF) - ((b >> 16) & 0xFF)) > 60;
+
+    /// <summary>
+    /// The size in pixels of the window that appeared between two samples of a screen <paramref name="width"/> x
+    /// <paramref name="height"/>: the box around the rows and columns where most of the change is. What changed along
+    /// with it elsewhere has only a point or two in its row or column and is left out: the window's own button on the
+    /// taskbar (Run gets one, a few hundred pixels to the right of it), the clock, the pointer. Null when nothing changed.
+    /// </summary>
+    internal static (int Width, int Height)? ChangedBox(int[] before, int[] after, int width, int height)
+    {
+        int[] inRow = new int[SampleRows], inColumn = new int[SampleColumns];
+        for (var i = 0; i < before.Length && i < after.Length; i++)
+        {
+            if (!Differs(before[i], after[i])) continue;
+            inRow[i / SampleColumns]++;
+            inColumn[i % SampleColumns]++;
+        }
+        if (inRow.All(n => n == 0)) return null;
+        // A row or column of the window has about as many changed points as its fullest one; half of that is the line.
+        int rowsNeed = (inRow.Max() + 1) / 2, columnsNeed = (inColumn.Max() + 1) / 2;
+        int top = Array.FindIndex(inRow, n => n >= rowsNeed), bottom = Array.FindLastIndex(inRow, n => n >= rowsNeed);
+        int left = Array.FindIndex(inColumn, n => n >= columnsNeed), right = Array.FindLastIndex(inColumn, n => n >= columnsNeed);
+        double cellWidth = width / (double)(SampleColumns - 1), cellHeight = height / (double)(SampleRows - 1);
+        return ((int)Math.Round((right - left) * cellWidth), (int)Math.Round((bottom - top) * cellHeight));
+    }
+
+    /// <summary>
+    /// Whether what changed between two samples is the Run dialog and not Start: it fits in a box of Run's size (about
+    /// 413 x 237 at 100 %, larger with the remote desktop's <paramref name="scale"/>), with room for the sample's own
+    /// coarseness (the points at the box's edges stand for up to a cell beyond them). Start, with or without its search,
+    /// is taller or wider than that on every Windows. Not by how much of the screen changed: in a small session window
+    /// Run alone is a fifth of it.
+    /// </summary>
+    internal static bool FitsRunBox(int[] before, int[] after, int width, int height, double scale) =>
+        ChangedBox(before, after, width, height) is var (boxWidth, boxHeight)
+        && boxWidth <= 470 * scale + width / (double)(SampleColumns - 1) && boxHeight <= 290 * scale + height / (double)(SampleRows - 1);
+
     static double Changed(int[] before, int[] after) =>
-        before.Zip(after).Count(p => Math.Abs((p.First & 0xFF) - (p.Second & 0xFF)) + Math.Abs(((p.First >> 8) & 0xFF) - ((p.Second >> 8) & 0xFF))
-                                     + Math.Abs(((p.First >> 16) & 0xFF) - ((p.Second >> 16) & 0xFF)) > 60) / (double)before.Length;
+        before.Zip(after).Count(p => Differs(p.First, p.Second)) / (double)before.Length;
 
     /// <summary>
     /// The control's colors on a 32 x 18 grid, read through PrintWindow (which also works under a cover), or null if the
@@ -207,7 +247,8 @@ public sealed partial class RdpSession
         var data = _probe.LockBits(new System.Drawing.Rectangle(System.Drawing.Point.Empty, _probe.Size), System.Drawing.Imaging.ImageLockMode.ReadOnly, _probe.PixelFormat);
         try
         {
-            const int columns = 32, rows = 18;
+            const int columns = SampleColumns, rows = SampleRows;
+            _sampled = control.Size;
             var points = new int[columns * rows];
             for (var row = 0; row < rows; row++)
             for (var column = 0; column < columns; column++)

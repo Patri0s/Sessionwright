@@ -48,24 +48,25 @@ public sealed partial class RdpSession
         // question before it says programs are closed and unsaved work is lost. /l signs out this session only: the
         // machine keeps running.
         if (!await OpenRunAsync()) return false;
-        // Run's box is a few percent of the screen (2-4 % logged); Start with its search is far more. There Enter runs
-        // the top result, which for "logoff" is the command itself, and a command line with arguments may not be:
-        // "logoff" then, unforced, rather than a sign-out that does nothing.
-        var command = _runOpened > 0.2 ? "logoff" : "shutdown /l /f";
-        if (command == "logoff") Log.Info($"{Connection.Title}: Win+R opened Start ({_runOpened:P0} of the screen): typing logoff");
-        if (!await TypeIntoRunAsync(command)) return false;
-        // Run executes the command on Enter at once; Start search (see OpenRunAsync) only once its results are in, which took
-        // over 1.5 s on a freshly logged-on DEV-12: Enter once the screen stopped changing.
+        // Start with its search instead of Run, after every try (see OpenRunAsync): there Enter runs the top result, which
+        // for "logoff" is the command itself, and a command line with arguments may not be: "logoff" then, unforced,
+        // rather than a sign-out that does nothing.
+        var command = _startOpened ? "logoff" : "shutdown /l /f";
+        Log.Info($"{Connection.Title}: typing {(_startOpened ? "logoff into Start's search" : "the forced sign-out into Run")}");
+        if (!await TypeIntoRunAsync(command)) return await GiveUpAsync("the command could not be typed");
+        // Run executes the command on Enter at once; Start search only once its results are in, which took over 1.5 s on a
+        // freshly logged-on DEV-12: Enter once the screen stopped changing.
         await Task.Delay(500);
         var atEnter = await WaitForStillAsync(700, 5000);
         if (atEnter == null) await Task.Delay(1000); // cannot see the session: a fixed wait
         if (_disposed || Phase != SessionPhase.Ready) return false;
         _intent = Intent.SignOut; // only now: a disconnect before the command was sent is no sign-out
-        if (!SendKeysFocused(RemoteInput.Chord(RemoteInput.Enter)))
+        if (!await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Enter)))
         {
             CancelSignOut();
-            return false;
+            return await GiveUpAsync("Enter was refused");
         }
+        Log.Info($"{Connection.Title}: the sign-out is typed and entered");
         // Enter before Start search had its results does nothing: one more, but only if the screen did not change at all.
         for (var waited = 0; waited < 4000 && !_disposed; waited += 100) await Task.Delay(100);
         if (!_disposed && _intent == Intent.SignOut && atEnter != null && Sample() is { } now && Changed(atEnter, now) < 0.005)
@@ -74,6 +75,29 @@ public sealed partial class RdpSession
             SendKeysFocused(RemoteInput.Chord(RemoteInput.Enter));
         }
         return true;
+    }
+
+    /// <summary>The typing stopped half-way: said in the log, and what it opened is closed, so no box with a command is left on the remote desktop.</summary>
+    async Task<bool> GiveUpAsync(string why)
+    {
+        Log.Warn($"{Connection.Title}: the typed sign-out stopped: {why}");
+        if (!_disposed && Phase == SessionPhase.Ready) await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Escape));
+        return false;
+    }
+
+    /// <summary>
+    /// Keys that must arrive: sent again a few times when the control refuses them. It takes keys only with the keyboard
+    /// focus, and a window that came forward at that moment (the user working elsewhere meanwhile) cost one key, and with
+    /// it the whole sign-out, a command left typed in Run.
+    /// </summary>
+    async Task<bool> SendKeysSureAsync(RemoteInput.Key[] keys)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            if (SendKeysFocused(keys)) return true;
+            if (attempt == 4 || _disposed) return false;
+            await Task.Delay(200);
+        }
     }
 
     /// <summary>
@@ -130,7 +154,7 @@ public sealed partial class RdpSession
         if (!Links.IsSafe(url) || !IsReady) return false;
         Log.Info($"{Connection.Title}: opening a link in the session");
         if (!await OpenRunAsync()) return false;
-        var sent = await TypeIntoRunAsync(url) && SendKeysFocused(RemoteInput.Chord(RemoteInput.Enter));
+        var sent = await TypeIntoRunAsync(url) && await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Enter));
         Log.Info($"{Connection.Title}: typed the link ({url.Length} characters), Enter {(sent ? "sent" : "refused")}");
         return sent;
     }
@@ -146,11 +170,11 @@ public sealed partial class RdpSession
         if (RemoteInput.Text(text) is null) return false;
         foreach (var ch in text)
         {
-            if (!SendKeysFocused(RemoteInput.Text(ch.ToString())!)) return false;
+            if (!await SendKeysSureAsync(RemoteInput.Text(ch.ToString())!)) return false;
             await Task.Delay(12);
         }
         await Task.Delay(300);
-        return SendKeysFocused(RemoteInput.Chord(RemoteInput.Delete));
+        return await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Delete));
     }
 
     /// <summary>
@@ -225,17 +249,44 @@ public sealed partial class RdpSession
     /// Win+R, then waits until something opened on the remote screen: a freshly logged-on server can take well over a
     /// second, and keys typed before land elsewhere (Start search, seen on DEV-12). False when nothing opened.
     /// </summary>
-    double _runOpened; // how much of the screen Win+R changed last time; 0 when the session could not be seen
+    bool _startOpened; // Win+R kept opening Start instead of Run: what is typed goes into its search
 
     async Task<bool> OpenRunAsync()
     {
-        _runOpened = 0;
-        if (_disposed || _rdp.GetOcx() == null) return false;
+        _startOpened = false;
+        // Win+R opens Start instead when the R is lost on the way (seen on a busy server): closed and tried again, since
+        // only Run takes a command line as it is. After the last try Start stays open, for what its search can run.
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            if (await PressWinRAsync() is not { } isRun)
+            {
+                if (attempt == 3) return false;
+                // Nothing changed: Run may be open already, left there by something earlier (it then only takes the
+                // keyboard again, which shows nothing). Closed, so that the next Win+R opens it anew, and empty.
+                Log.Info($"{Connection.Title}: nothing opened on Win+R: Esc, and once more ({attempt} of 3)");
+                if (!_disposed && Phase == SessionPhase.Ready) await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Escape));
+                await Task.Delay(400);
+                continue;
+            }
+            if (isRun) return true;
+            if (attempt == 3) break;
+            Log.Info($"{Connection.Title}: Win+R opened Start, not Run: closing it and trying again ({attempt} of 3)");
+            if (!await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Escape))) return false;
+            await WaitForStillAsync(300, 2000);
+        }
+        _startOpened = true;
+        return true;
+    }
+
+    /// <summary>Win+R, once: true when Run opened, false when something larger did (Start), null when nothing did or the keys were refused.</summary>
+    async Task<bool?> PressWinRAsync()
+    {
+        if (_disposed || _rdp.GetOcx() == null) return null;
         var before = Sample();
-        if (!SendKeysFocused(RemoteInput.Chord(RemoteInput.WinKey, RemoteInput.R))) return false;
+        if (!await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.WinKey, RemoteInput.R))) return null;
         if (before == null)
         {
-            await Task.Delay(1500); // cannot see the session: a generous fixed wait
+            await Task.Delay(1500); // cannot see the session: a generous fixed wait, and taken for Run
             return true;
         }
         // The Run dialog first flashes up as an unpainted box at the top left, then moves into place and only then takes
@@ -254,17 +305,19 @@ public sealed partial class RdpSession
             settled = previous != null && Changed(previous, now) < 0.002 ? settled + 1 : 0;
             previous = now;
             if (settled < 2) continue;
-            _runOpened = Changed(before, now);
-            Log.Info($"{Connection.Title}: Win+R opened something after {waited + 100} ms ({Changed(before, now):P1} of the screen changed)");
+            var isRun = FitsRunBox(before, now, _sampled.Width, _sampled.Height, DesktopScale / 100.0);
+            var box = ChangedBox(before, now, _sampled.Width, _sampled.Height);
+            Log.Info($"{Connection.Title}: Win+R opened {(isRun ? "Run" : "something larger than Run")} after {waited + 100} ms "
+                     + $"(about {box?.Width}x{box?.Height} of a {_sampled.Width}x{_sampled.Height} screen changed, {Changed(before, now):P1} of it)");
             if (Environment.GetEnvironmentVariable("SESSIONWRIGHT_PROBE") is { Length: > 0 } dump)
             {
                 try { _probe?.Save(System.IO.Path.Combine(dump, $"probe-{DateTime.Now:HHmmss-fff}.png")); }
                 catch (Exception ex) { Log.Warn($"{Connection.Title}: probe dump failed: {ex.Message}"); }
             }
             await Task.Delay(200);
-            return true;
+            return isRun;
         }
         Log.Warn($"{Connection.Title}: nothing opened on Win+R within 4 s");
-        return false;
+        return null;
     }
 }

@@ -118,9 +118,11 @@ public partial class SessionWindow
                     EnsureCovers(cover);
                     typed = await Session.TypeSignOutAsync();
                 }
+                var throughAzure = false; // asked once: a second time would say nothing new
                 if (!typed && Session.Connection.AzureVm is { } vm && Session.SignedInUser is { } who && !_closing && Session.IsReady)
                 {
                     Log.Info($"{Session.Connection.Title}: typing the sign-out failed: signing out through Azure");
+                    throughAzure = true;
                     Session.ExpectSignOut();
                     typed = await RemoteSessions.TrySignOutThroughAzureAsync(vm, who);
                     if (!typed) Session.CancelSignOut();
@@ -133,6 +135,20 @@ public partial class SessionWindow
                 }
                 // The window closes with the session; if the server does not end it, say so.
                 if (await Task.WhenAny(ended.Task, Task.Delay(20000)) == ended.Task) return;
+                // Typed, and still there (something in the session held it, or the keys went elsewhere): a machine in
+                // Azure is told from outside, which needs neither the keyboard nor the screen, before anything is said.
+                // A typed sign-out that is only slow ends the session meanwhile, which is as good.
+                if (!throughAzure && Session.Connection.AzureVm is { } linked && Session.SignedInUser is { } account && !_closing && Session.IsReady)
+                {
+                    Log.Info($"{Session.Connection.Title}: the typed sign-out did not end the session: signing out through Azure");
+                    Session.ExpectSignOut();
+                    var asked = RemoteSessions.TrySignOutThroughAzureAsync(linked, account);
+                    if (await Task.WhenAny(ended.Task, asked) == ended.Task) return;
+                    if (await asked && await Task.WhenAny(ended.Task, Task.Delay(30000)) == ended.Task) return;
+                }
+                // No other way left: a session with much open (Visual Studio, services of its own) takes longer to close
+                // than one with nothing in it, so a while more before it is called a failure.
+                else if (await Task.WhenAny(ended.Task, Task.Delay(40000)) == ended.Task) return;
                 Session.CancelSignOut();
                 await HideCoverAsync();
                 if (!_closing) Notification.Problem(this, Loc.Format("ProblemSignOutTitle", Session.Title), Loc.Format("SignOutNotConfirmed", Session.Title), warning: true);

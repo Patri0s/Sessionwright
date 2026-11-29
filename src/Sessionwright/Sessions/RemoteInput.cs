@@ -11,8 +11,10 @@ namespace Sessionwright;
 static class RemoteInput
 {
     public const int Extended = 0x100;
-    public const int Ctrl = 0x1D, Shift = 0x2A, Alt = 0x38, Enter = 0x1C, R = 0x13, V = 0x2F;
+    public const int Ctrl = 0x1D, Shift = 0x2A, Alt = 0x38, Enter = 0x1C, R = 0x13, V = 0x2F, Escape = 0x01;
     public const int WinKey = 0x5B | Extended, Delete = 0x53 | Extended;
+    /// <summary>The slash of the numeric keypad: a slash on every keyboard layout, with or without Num Lock.</summary>
+    public const int KeypadSlash = 0x35 | Extended;
 
     public readonly record struct Key(int Code, bool Up);
 
@@ -31,6 +33,14 @@ static class RemoteInput
         var keys = new List<Key>();
         foreach (var ch in text)
         {
+            // The one character of "shutdown /l /f" and of every web address that sits elsewhere on each layout: where the
+            // session's layout is not this PC's (a session reconnected to, a server that keeps its own), the key of the
+            // main block typed another character, and the command was no command.
+            if (ch == '/')
+            {
+                keys.AddRange(Chord(KeypadSlash));
+                continue;
+            }
             var key = VkKeyScanEx(ch, layout);
             if (key == -1)
             {
