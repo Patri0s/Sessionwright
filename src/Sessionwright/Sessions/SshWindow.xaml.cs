@@ -26,6 +26,9 @@ public partial class SshWindow : FluentWindow, IConnecting
     bool _passwordGiven; // the saved password was handed over once: asked for again, it was wrong
     bool _jumpPasswordGiven; // the same for the connection gone through
     int _tunnels; // ports its ssh forwards
+    const int MaxRetries = 5;
+    int _retries; // tries made by itself since the connection was lost
+    CancellationTokenSource? _retry; // the countdown to the next one
     bool _copying; // an scp of this window runs
     bool _alternate; // a full-screen program has the terminal (its other screen)
     bool _ready, _connecting;
@@ -57,12 +60,33 @@ public partial class SshWindow : FluentWindow, IConnecting
     Connection? Jump => Connection.SshJumpId is { } id ? App.Store.Data.Connections.FirstOrDefault(c => c.Id == id && c.Protocol == ConnectionProtocol.Ssh) : null;
 
     /// <summary>Where to go through, as ssh's -J takes it (null = directly); false when the connection named is gone or cannot be given to ssh.</summary>
-    bool TryJump(out string? jump)
+    /// <remarks>
+    /// The key file of the connection gone through: ssh takes a key for the server on the way only from a config file,
+    /// so one is written for this window (<paramref name="config"/>, for -F) that names it and then takes in the
+    /// user's own ssh settings.
+    /// </remarks>
+    bool TryJump(out string? jump, out string? config)
     {
-        jump = null;
+        (jump, config) = (null, null);
         if (Connection.SshJumpId == null) return true;
-        return Jump is { } via && (jump = Ssh.JumpArgument(via.Host, via.Port, UserOf(via))) != null;
+        if (Jump is not { } via || (jump = Ssh.JumpArgument(via.Host, via.Port, UserOf(via))) == null) return false;
+        if (Ssh.KeyPath(via.SshKeyFile) is not { } key) return true;
+        try
+        {
+            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sessionwright", "ssh");
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, _pipe + ".config");
+            File.WriteAllText(file, Ssh.JumpConfig(via.Host, UserOf(via), key, Ssh.OwnConfigs()));
+            config = _configFile = file;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"{Connection.Title}: the key of the connection gone through could not be handed to ssh ({ex.Message}); the keys ssh finds itself are tried");
+        }
+        return true;
     }
+
+    string? _configFile; // written for this window's ssh, gone with the window
 
     internal SshWindow(Connection c)
     {
@@ -81,6 +105,8 @@ public partial class SshWindow : FluentWindow, IConnecting
         Closed += (_, _) =>
         {
             SaveTextSize(); // a size set a moment ago
+            try { if (_configFile != null) File.Delete(_configFile); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // left behind: it names a key file, no secret
             _closed.Cancel();
             _console?.Dispose();
             ApplicationThemeManager.Changed -= OnThemeChanged;
@@ -423,6 +449,8 @@ public partial class SshWindow : FluentWindow, IConnecting
         _connecting = true;
         try
         {
+            _retry?.Cancel(); // a countdown to this very thing
+            RetryStopButton.Visibility = Visibility.Collapsed;
             // Reconnect from the title bar while it runs: the running ssh goes first (its end is then not reported).
             if (_console is { } running)
             {
@@ -449,14 +477,14 @@ public partial class SshWindow : FluentWindow, IConnecting
             return;
         }
         var user = User;
-        if (!TryJump(out var jump))
+        if (!TryJump(out var jump, out var config))
         {
             ShowStatus(Loc.Get("SshJumpBad"), busy: false, SymbolRegular.Warning24);
             return;
         }
         var forwards = Ssh.Forwards(Connection.SshForwards) ?? []; // checked when saved
         _tunnels = forwards.Count / 2;
-        if (Ssh.CommandLine(program, Connection.Host, Connection.Port, user, KeyFile, jump, forwards) is not { } command)
+        if (Ssh.CommandLine(program, Connection.Host, Connection.Port, user, KeyFile, jump, forwards, config) is not { } command)
         {
             ShowStatus(Loc.Format("SshBadAddress", Connection.Address), busy: false);
             return;
@@ -534,6 +562,9 @@ public partial class SshWindow : FluentWindow, IConnecting
         await Task.Delay(150); // its last lines on the way to the page
         if (_waiting) ShowTerminal(); // it ended without a word: the bar below says so under an empty terminal
         Log.Info($"{Connection.Title}: ssh ended with code {code}");
+        // A session that was there for a while: whatever ends it now starts a new count of tries.
+        var lasted = _connectedAt is { } since && DateTime.Now - since > TimeSpan.FromSeconds(20);
+        if (lasted) _retries = 0;
         _console = null;
         console.Dispose();
         (_connectedAt, _latency) = (null, null);
@@ -555,6 +586,38 @@ public partial class SshWindow : FluentWindow, IConnecting
         if (why == SshEnd.Ended) Ended(Loc.Get("SshEnded"), null, canReconnect: true);
         else if (why == SshEnd.Failed) Ended(Loc.Format("SshEndedCode", code), null, canReconnect: true);
         else Ended(Loc.Get($"SshEnd{why}Title"), Loc.Get($"SshEnd{why}"), canReconnect: why != SshEnd.KeyChanged, danger: why == SshEnd.KeyChanged);
+        // A connection lost under a session (the network went, the PC slept) is tried again by itself, a few times and
+        // further apart; while it tries, a server that is not there yet is no reason to stop.
+        var again = why == SshEnd.Lost && (lasted || _retries > 0) || _retries > 0 && why is SshEnd.Refused or SshEnd.TimedOut or SshEnd.NoHost;
+        if (again && _retries < MaxRetries && !App.Store.Data.Settings.TerminalNoAutoReconnect) _ = RetryAsync();
+        else _retries = 0;
+    }
+
+    async Task RetryAsync()
+    {
+        _retry?.Cancel();
+        var cancel = _retry = CancellationTokenSource.CreateLinkedTokenSource(_closed.Token);
+        var attempt = ++_retries;
+        RetryStopButton.Visibility = Visibility.Visible;
+        try
+        {
+            for (var left = new[] { 5, 10, 20, 30, 30 }[attempt - 1]; left > 0; left--)
+            {
+                (EndedText.Text, EndedText.Visibility) = (Loc.Format("SshRetryIn", left, attempt, MaxRetries), Visibility.Visible);
+                await Task.Delay(1000, cancel.Token);
+            }
+        }
+        catch (OperationCanceledException) { return; } // stopped, reconnected by hand, or the window closed
+        Log.Info($"{Connection.Title}: the connection was lost; trying again by itself ({attempt} of {MaxRetries})");
+        if (_console == null) _ = ConnectAsync();
+    }
+
+    void RetryStop_Click(object sender, RoutedEventArgs e)
+    {
+        _retry?.Cancel();
+        _retries = 0;
+        RetryStopButton.Visibility = Visibility.Collapsed;
+        EndedText.Text = Loc.Get("SshEndLost");
     }
 
     void Reconnect_Click(object sender, RoutedEventArgs e)
@@ -562,6 +625,7 @@ public partial class SshWindow : FluentWindow, IConnecting
         // While ssh runs, a new one ends it and what runs in it: asked first, the button being one click from Full screen.
         if (_console != null && !App.Store.Data.Settings.SkipSessionConfirmations
             && !Dialog.Confirm(this, Loc.Format("SshConfirmReconnect", Connection.Title), Loc.Get("Reconnect"), DialogKind.Warning)) return;
+        _retries = 0; // by hand: a new count
         _ = ConnectAsync();
     }
 
@@ -613,7 +677,9 @@ public partial class SshWindow : FluentWindow, IConnecting
         // Still signing in: "connected since" counts from the last answer, not from the start of ssh.
         _connectedAt = null;
         ShowFacts();
-        if (_waiting) Stage(Loc.Get(question.Contains("(yes/no", StringComparison.OrdinalIgnoreCase) ? "SshStageKey" : "SshStageSignIn"));
+        var aboutKey = question.Contains("(yes/no", StringComparison.OrdinalIgnoreCase);
+        Log.Info($"{Connection.Title}: ssh asks {(aboutKey ? "about a server's key" : "for a password or passphrase")}");
+        if (_waiting) Stage(Loc.Get(aboutKey ? "SshStageKey" : "SshStageSignIn"));
         var answer = AnswerTo(question);
         if (_waiting && answer != null) Stage(Loc.Get("SshStageSignIn"));
         if (answer != null && _console != null) _connectedAt = DateTime.Now;
@@ -807,7 +873,7 @@ public partial class SshWindow : FluentWindow, IConnecting
         var name = path.TrimEnd('/', '\\').Split('/', '\\')[^1];
         if (name.Length > 0 && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && (File.Exists(Path.Combine(folder, name)) || Directory.Exists(Path.Combine(folder, name)))
             && !Dialog.Confirm(this, Loc.Format("TermDownloadReplace", name, folder), Loc.Get("TermDownloadReplaceButton"), DialogKind.Warning)) return;
-        _ = CopyAsync(jump => Ssh.ScpDownloadArguments(Connection.Host, Connection.Port, User, path, folder, KeyFile, jump), "downloading from the server",
+        _ = CopyAsync((jump, config) => Ssh.ScpDownloadArguments(Connection.Host, Connection.Port, User, path, folder, KeyFile, jump, config), "downloading from the server",
             Loc.Format("ScpGettingTitle", Connection.Title), Loc.Format("ScpGotTitle", Connection.Title), folder, Loc.Format("ScpNotGotTitle", Connection.Title));
     }
 
@@ -818,12 +884,12 @@ public partial class SshWindow : FluentWindow, IConnecting
     /// (the same keys, the saved password through this window). Said when done, and when not, with scp's own words.
     /// </summary>
     Task SendFilesAsync(IReadOnlyList<string> files) => files.Count == 0 ? Task.CompletedTask
-        : CopyAsync(jump => Ssh.ScpArguments(Connection.Host, Connection.Port, User, files, KeyFile, jump), $"copying {files.Count} item(s) to the server",
+        : CopyAsync((jump, config) => Ssh.ScpArguments(Connection.Host, Connection.Port, User, files, KeyFile, jump, config), $"copying {files.Count} item(s) to the server",
             Loc.Format("ScpSendingTitle", files.Count, Connection.Title), Loc.Format("ScpDoneTitle", files.Count, Connection.Title), Loc.Get("ScpDone"),
             Loc.Format("ScpFailedTitle", Connection.Title));
 
     /// <summary>One run of scp, either way: its arguments from <paramref name="build"/> (given where to go through), its meter in the panel, its end said.</summary>
-    async Task CopyAsync(Func<string?, List<string>?> build, string what, string title, string doneTitle, string doneText, string failedTitle)
+    async Task CopyAsync(Func<string?, string?, List<string>?> build, string what, string title, string doneTitle, string doneText, string failedTitle)
     {
         // One at a time: they share the panel that shows how far it is, and the saved passwords' turn.
         if (_copying)
@@ -832,7 +898,7 @@ public partial class SshWindow : FluentWindow, IConnecting
             return;
         }
         var scp = Ssh.Program("scp.exe");
-        if (scp == null || !TryJump(out var jump) || build(jump) is not { } arguments)
+        if (scp == null || !TryJump(out var jump, out var config) || build(jump, config) is not { } arguments)
         {
             Notification.Problem(this, failedTitle, Loc.Get(scp == null ? "SshMissing" : "ScpBadTarget"));
             return;
@@ -990,7 +1056,7 @@ public interface IConnecting
 }
 
 /// <summary>Why an ssh ended: on its own, or for one of the reasons it names.</summary>
-public enum SshEnd { Ended, Failed, Denied, KeyChanged, NotTrusted, NoHost, Refused, TimedOut, Lost }
+public enum SshEnd { Ended, Failed, Denied, KeyChanged, NotTrusted, NoHost, Refused, TimedOut, Lost, ForwardFailed }
 
 /// <summary>Windows' own OpenSSH client and the command line for it.</summary>
 static class Ssh
@@ -1019,13 +1085,15 @@ static class Ssh
     /// scp's arguments for copying <paramref name="files"/> (folders too: -r) to the home folder of the account on the
     /// server: "-P port -r -- file… [user@]host:". Null when the host is no host name or address.
     /// </summary>
-    internal static List<string>? ScpArguments(string host, int port, string? user, IReadOnlyList<string> files, string? keyFile = null, string? jump = null) =>
-        ScpServer(host, port, user) is { } server ? [.. ScpOptions(port, keyFile, jump), "-r", "--", .. files, server] : null;
+    internal static List<string>? ScpArguments(string host, int port, string? user, IReadOnlyList<string> files, string? keyFile = null, string? jump = null,
+        string? config = null) =>
+        ScpServer(host, port, user) is { } server ? [.. ScpOptions(port, keyFile, jump, config), "-r", "--", .. files, server] : null;
 
     /// <summary>The same for the way back: what is at <paramref name="path"/> on the server (a folder too) into <paramref name="folder"/> here.</summary>
-    internal static List<string>? ScpDownloadArguments(string host, int port, string? user, string path, string folder, string? keyFile = null, string? jump = null) =>
+    internal static List<string>? ScpDownloadArguments(string host, int port, string? user, string path, string folder, string? keyFile = null, string? jump = null,
+        string? config = null) =>
         ScpServer(host, port, user) is { } server && path.Trim() is { Length: > 0 } from && !from.Any(char.IsControl)
-            ? [.. ScpOptions(port, keyFile, jump), "-r", "--", server + from, folder] : null;
+            ? [.. ScpOptions(port, keyFile, jump, config), "-r", "--", server + from, folder] : null;
 
     /// <summary>"[user@]host:" as scp names the server's side; null when the host is no host name or address, or the user cannot be written so.</summary>
     static string? ScpServer(string host, int port, string? user)
@@ -1035,8 +1103,9 @@ static class Ssh
         return (string.IsNullOrWhiteSpace(user) ? "" : user + "@") + (parsed.Contains(':') ? $"[{parsed}]" : parsed) + ":";
     }
 
-    static string[] ScpOptions(int port, string? keyFile, string? jump) =>
+    static string[] ScpOptions(int port, string? keyFile, string? jump, string? config) =>
     [
+        .. config != null ? new[] { "-F", config } : [],
         "-P", port.ToString(System.Globalization.CultureInfo.InvariantCulture),
         .. keyFile != null ? new[] { "-i", keyFile, "-o", "IdentitiesOnly=yes" } : [], .. jump != null ? new[] { "-J", jump } : [],
     ];
@@ -1050,6 +1119,34 @@ static class Ssh
         if (!Store.TryParseAddress(host, out var parsed, out _) || parsed != host.Trim().Trim('[', ']') || port is < 1 or > 65535) return null;
         if (user != null && user.Any(ch => char.IsControl(ch) || char.IsWhiteSpace(ch) || ch is '"' or ':' or '@' or ',')) return null;
         return (string.IsNullOrWhiteSpace(user) ? "" : user + "@") + (parsed.Contains(':') ? $"[{parsed}]" : parsed) + ":" + port;
+    }
+
+    /// <summary>The user's and the PC's own ssh settings, where they are: a config file given to ssh replaces both.</summary>
+    internal static List<string> OwnConfigs() =>
+    [
+        .. new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh", "config"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ssh", "ssh_config"),
+        }.Where(File.Exists),
+    ];
+
+    /// <summary>
+    /// A config file for one ssh: the server gone through (as that account, when one is named) signs in with
+    /// <paramref name="keyFile"/> and no other key; then everything of <paramref name="includes"/>, for every host.
+    /// </summary>
+    internal static string JumpConfig(string host, string? user, string keyFile, IEnumerable<string> includes)
+    {
+        static string Quoted(string path) => "\"" + path.Replace('\\', '/') + "\"";
+        var text = new StringBuilder("# Written by Sessionwright for one terminal, at every connect: the key of the server it goes through.\n");
+        // A backslash (a domain's) doubled: ssh reads one as the start of an escape.
+        text.Append(string.IsNullOrWhiteSpace(user) ? $"Host {host.Trim().Trim('[', ']')}\n" : $"Match host {host.Trim().Trim('[', ']')} user {user.Replace(@"\", @"\\")}\n");
+        text.Append($"    IdentityFile {Quoted(keyFile)}\n    IdentitiesOnly yes\n");
+        // After it, and for every host again: ssh's own settings, which the file given with -F would else replace.
+        var own = includes.ToList();
+        if (own.Count > 0) text.Append("Match all\n");
+        foreach (var file in own) text.Append($"    Include {Quoted(file)}\n");
+        return text.ToString();
     }
 
     const string HostOrAddress = @"(?:[A-Za-z0-9_.\-*]+|\[[0-9A-Fa-f:.]+\])";
@@ -1120,6 +1217,8 @@ static class Ssh
             : Said("^ssh: Could not resolve hostname") ? SshEnd.NoHost
             : Said("^ssh: connect to host .+: Connection refused") ? SshEnd.Refused
             : Said("^ssh: connect to host .+: .*(timed out|No route to host|Network is unreachable)") || Said("^Connection timed out") ? SshEnd.TimedOut
+            : Said("Could not request local forwarding") || Said("remote port forwarding failed") || Said("cannot listen to port")
+              || Said(@"^bind .+: Address already in use") ? SshEnd.ForwardFailed
             : Said("Connection reset") || Said("closed by remote host") || Said("Broken pipe") || Said("^Timeout, server .+ not responding") ? SshEnd.Lost
             : SshEnd.Failed;
     }
@@ -1209,12 +1308,12 @@ static class Ssh
     }
 
     internal static string? CommandLine(string program, string host, int port, string? user, string? keyFile = null, string? jump = null,
-        IReadOnlyList<string>? forwards = null)
+        IReadOnlyList<string>? forwards = null, string? config = null)
     {
         if (!Store.TryParseAddress(host, out var parsed, out _) || parsed != host.Trim().Trim('[', ']') || port is < 1 or > 65535) return null;
         if (user != null && user.Any(ch => char.IsControl(ch) || ch == '"')) return null;
         // An idle session is kept from being dropped by a firewall on the way, and a lost one is noticed.
-        var command = new StringBuilder($"\"{program}\" -p {port} -o ServerAliveInterval=30");
+        var command = new StringBuilder($"\"{program}\"{(config != null ? $" -F {Quote(config)}" : "")} -p {port} -o ServerAliveInterval=30");
         // This key and no other: with many keys in the agent a server gives up before the right one is tried.
         if (keyFile != null) command.Append($" -i {Quote(keyFile)} -o IdentitiesOnly=yes");
         if (jump != null) command.Append($" -J {Quote(jump)}");

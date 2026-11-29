@@ -52,6 +52,7 @@ starting the machine, seeing who is signed in, running a script on it.
 - Environment colors, notes and links
 - Shared team lists, without passwords
 - Import from `.rdp`, RDCMan and mRemoteNG
+- SSH servers next to the RDP ones
 
 </td>
 <td width="33%" valign="top">
@@ -98,6 +99,14 @@ Run PowerShell on the machine behind a connection and read the output in a windo
 <img src="docs/images/scripts.png" alt="The script library" width="700">
 </div>
 
+### SSH in the same list
+
+A connection can be an SSH one. It opens a terminal in a window of its own, with the same environment color, credential, VPN and Azure options as a remote desktop session. The connecting is done by the OpenSSH client that ships with Windows, so your keys, your agent, `~/.ssh/config` and `known_hosts` are the ones you already have; Sessionwright adds the window around it: a saved password handed over without ever being on a command line, a new server's fingerprint shown before it is trusted, search, files dragged onto the terminal, a jump host and forwarded ports chosen in the connection's settings.
+
+<div align="center">
+<img src="docs/images/terminal.png" alt="A terminal window with the search box open" width="800">
+</div>
+
 ### More details
 
 <details>
@@ -113,6 +122,20 @@ Run PowerShell on the machine behind a connection and read the output in a windo
 - Before connecting, a VPN set up in Windows (signed in with the connection's own credential, the password handed to Windows directly) or any command: run only when the server does not answer, and the session connects once it does.
 - Links to a connection: *Copy link to this connection*, paste it into a chat, a wiki or an e-mail, and a click opens the same server for whoever has Sessionwright, with their own credentials. The link is an https one to a small page that hands it to the app; the server address after `#` never leaves the browser. A server that is not in their list asks first.
 - Import from `.rdp`, Remote Desktop Connection Manager (`.rdg`) and mRemoteNG (`confCons.xml`); export with passwords protected by a password of your choice.
+
+</details>
+
+<details>
+<summary><b>SSH terminal</b></summary>
+
+- Windows' own `ssh.exe` in a window: xterm.js draws it, with Cascadia Mono and the Nerd Font icons brought along, so a prompt such as Oh My Posh shows as meant.
+- Signing in with the connection's credential (the saved password answers only its own account on its own host), or with a user and a key file of the connection's own; a key's passphrase is asked for in a window.
+- A server not seen before is asked about with its fingerprint; a changed key is refused and said in words. The keys stay in OpenSSH's `known_hosts`.
+- *Connect through* another SSH connection (a jump host, with its user, key file and saved password) and forward ports while connected: `L 5433:db.internal:5432`, `R 8080:localhost:3000`, `D 1080`.
+- Files and folders dropped on the terminal are copied to your home folder on the server, with their progress; *Download from the server* brings one back.
+- <kbd>Ctrl</kbd>+<kbd>C</kbd> copies a selection (and interrupts without one), <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes and asks before pasting several lines, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> searches, <kbd>Ctrl</kbd> with the wheel sets the text size.
+- The window's title follows the shell's own; a terminal that printed something in the background gets a dot; why a session ended is said in words, and a lost connection is tried again by itself.
+- Full screen with the same bar as a remote desktop session, the small always-on-top view, the buttons under the taskbar thumbnail, and a page of its own in Settings.
 
 </details>
 
@@ -222,6 +245,7 @@ More in [SECURITY.md](SECURITY.md).
 - **Sign-out** uses the server's Remote Desktop Services API when port 445 answers. Otherwise it types `logoff` into the session's Run box under a cover, which depends on the keyboard and the session's state.
 - **Opening a link in a session** is typed the same way; RDP has no channel for it.
 - **Scripts** on a connection without an Azure link need PowerShell remoting on the machine: WinRM on, port 5985 reachable, an administrator's account, and for a machine outside your domain an entry in this PC's `TrustedHosts`. The service names in the built-in Dynamics 365 scripts fit a standard development VM and may need editing for yours.
+- **SSH** needs the OpenSSH client of Windows (an optional feature, there by default on Windows 10 and 11) and the WebView2 runtime (part of Windows 11, installed with Edge on Windows 10). A terminal goes through one other connection, not a chain of them. The connection through another one and the forwarded ports were verified against a test server on the same PC, not across real networks.
 - **The small view** shows the session window's own picture: a minimized session window has none.
 - **Picking monitors** for full screen was verified with two monitors.
 - **Updates** come from this repository's releases, and the installer is unsigned for now.
@@ -240,6 +264,7 @@ dotnet run --project src/Sessionwright
 |---|---|
 | `src/Sessionwright` | The application (WPF). `RdpSession` hosts the RDP ActiveX control, `SessionWindow` owns one session, `Store` reads and writes the data file, `AzureVms` talks to Azure. |
 | `tests/Sessionwright.Tests` | Unit tests of the data layer, importers, Azure parsing and other logic without a window. |
+| `tests/smoke.ps1`, `tests/ssh.ps1` | The built app driven through UI Automation: its windows on made-up data, and the SSH terminal against a throwaway server (`tests/ssh/server.py`). |
 | `build/publish.ps1` | Packs a release (installer, portable zip, update packages). |
 | `.github/workflows` | Build and test on every push; release on a `v*` tag. |
 
@@ -248,7 +273,7 @@ The source in `src/Sessionwright` is sorted by what it is about, all in one name
 | Folder | What is in it |
 |---|---|
 | `Windows` | The main window (one file per part of it), the editor, settings and the dialogs. |
-| `Sessions` | A remote desktop session: the control, its window, what happens around connecting. |
+| `Sessions` | A remote desktop session: the control, its window, what happens around connecting. And the SSH terminal (`SshWindow`): `ssh.exe` in a pseudoconsole, shown by the page in `Assets/terminal`. |
 | `Azure` | Azure virtual machines: listing, starting and stopping, synchronizing a group. |
 | `Data` | What is saved (connections, groups, credentials) and how it comes in and goes out. |
 | `Remote` | What is done on the machine itself: scripts, power, who is signed in. |
@@ -283,4 +308,4 @@ Sessionwright is released under the [MIT License](LICENSE). Licenses of the comp
 
 ## Built with
 
-[WPF-UI](https://github.com/lepoco/wpfui) · [Velopack](https://github.com/velopack/velopack) · [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) · [Azure.Identity](https://github.com/Azure/azure-sdk-for-net) · the Remote Desktop ActiveX control that ships with Windows (`mstscax.dll`)
+[WPF-UI](https://github.com/lepoco/wpfui) · [Velopack](https://github.com/velopack/velopack) · [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) · [Azure.Identity](https://github.com/Azure/azure-sdk-for-net) · [xterm.js](https://github.com/xtermjs/xterm.js) · [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) · [Cascadia Code](https://github.com/microsoft/cascadia-code) · the Remote Desktop ActiveX control (`mstscax.dll`) and the OpenSSH client that ship with Windows

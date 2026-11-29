@@ -34,6 +34,7 @@ public partial class SettingsWindow : FluentWindow
         TermBlinkBox.IsChecked = !Settings.TerminalCursorSteady;
         TermPasteAskBox.IsChecked = !Settings.TerminalPasteWithoutAsking;
         TermCloseBox.IsChecked = Settings.TerminalCloseOnExit;
+        TermRetryBox.IsChecked = !Settings.TerminalNoAutoReconnect;
         HotkeyBox.Text = Settings.QuickConnectKey;
         TrayBox.IsChecked = Settings.RunInTray;
         ShortcutsPanel.Visibility = Updater.IsInstalled ? Visibility.Visible : Visibility.Collapsed;
@@ -265,6 +266,7 @@ public partial class SettingsWindow : FluentWindow
         Settings.TerminalCursorSteady = TermBlinkBox.IsChecked != true;
         Settings.TerminalPasteWithoutAsking = TermPasteAskBox.IsChecked != true;
         Settings.TerminalCloseOnExit = TermCloseBox.IsChecked == true;
+        Settings.TerminalNoAutoReconnect = TermRetryBox.IsChecked != true;
         Settings.QuickConnectKey = HotkeyBox.Text;
         Settings.RunInTray = TrayBox.IsChecked == true;
         foreach (var gone in Settings.AzureAccounts.Except(_azure)) AzureVms.Forget(gone);

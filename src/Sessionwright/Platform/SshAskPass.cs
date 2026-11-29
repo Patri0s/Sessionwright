@@ -22,7 +22,8 @@ static class SshAskPass
         try
         {
             using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
-            pipe.Connect(5000);
+            // Long enough for a question before this one to be answered by the user: the window hears one at a time.
+            pipe.Connect(60000);
             var question = Convert.ToBase64String(Encoding.UTF8.GetBytes(args.Length > 0 ? args[0] : "")) + "\n";
             pipe.Write(Encoding.ASCII.GetBytes(question));
             using var reader = new StreamReader(pipe, Encoding.ASCII);

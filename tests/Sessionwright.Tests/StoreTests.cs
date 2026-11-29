@@ -282,6 +282,22 @@ public class StoreTests : IDisposable
         Assert.False(Ssh.AsksAbout("jump@lnx01's password: ", "deploy"));
     }
 
+    // The key of the server gone through reaches ssh in a config file of the window's own, which then takes in ssh's own.
+    [Fact]
+    public void WritesTheConfigForAJumpHostsKey()
+    {
+        Assert.Equal("# Written by Sessionwright for one terminal, at every connect: the key of the server it goes through.\n"
+            + "Match host bastion user CORP\\\\deploy\n    IdentityFile \"C:/My keys/id\"\n    IdentitiesOnly yes\n"
+            + "Match all\n    Include \"C:/Users/me/.ssh/config\"\n",
+            Ssh.JumpConfig("bastion", @"CORP\deploy", @"C:\My keys\id", [@"C:\Users\me\.ssh\config"]));
+        Assert.Equal("# Written by Sessionwright for one terminal, at every connect: the key of the server it goes through.\n"
+            + "Host fd00::5\n    IdentityFile \"C:/k/id\"\n    IdentitiesOnly yes\n", Ssh.JumpConfig("[fd00::5]", null, @"C:\k\id", []));
+        Assert.Equal("\"ssh.exe\" -F \"C:\\a b\\x.config\" -p 22 -o ServerAliveInterval=30 -J deploy@bastion:22 -- lnx01",
+            Ssh.CommandLine("ssh.exe", "lnx01", 22, null, null, "deploy@bastion:22", null, @"C:\a b\x.config"));
+        Assert.Equal(["-F", @"C:\x.config", "-P", "22", "-J", "deploy@bastion:22", "-r", "--", "C:/a.txt", "app@lnx01:"],
+            Ssh.ScpArguments("lnx01", 22, "app", ["C:/a.txt"], null, "deploy@bastion:22", @"C:\x.config"));
+    }
+
     // The saved password answers only its own host's question: a jump host's is asked of the user.
     [Theory]
     [InlineData("deploy@lnx01's password: ", "lnx01", true)]
@@ -315,6 +331,8 @@ public class StoreTests : IDisposable
     [InlineData("ssh: connect to host 127.0.0.1 port 9: Connection refused", 255, SshEnd.Refused)]
     [InlineData("ssh: connect to host 10.9.9.9 port 22: Connection timed out", 255, SshEnd.TimedOut)]
     [InlineData("client_loop: send disconnect: Connection reset", 255, SshEnd.Lost)]
+    [InlineData("bind [127.0.0.1]:5433: Address already in use\r\nchannel_setup_fwd_listener_tcpip: cannot listen to port: 5433\r\nCould not request local forwarding.", 255, SshEnd.ForwardFailed)]
+    [InlineData("Error: remote port forwarding failed for listen port 8080", 255, SshEnd.ForwardFailed)]
     [InlineData("CORP\\john smith@lnx01: Permission denied (publickey,password).", 255, SshEnd.Denied)]
     // What ran in the session is not ssh's word: a command's own "Permission denied", then the shell left with its status.
     [InlineData("ls: cannot open directory '/root': Permission denied\r\ndemo@lnx01:~$ exit\r\nlogout\r\nConnection to lnx01 closed.\r\n", 2, SshEnd.Ended)]

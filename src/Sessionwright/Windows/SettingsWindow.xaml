@@ -199,6 +199,8 @@
                             <StackPanel>
                                 <CheckBox x:Name="TermPasteAskBox" Content="{l:L TermPasteAsk}" />
                                 <CheckBox x:Name="TermCloseBox" Content="{l:L TermCloseOnExit}" Margin="0,8,0,0" />
+                                <CheckBox x:Name="TermRetryBox" Content="{l:L TermAutoReconnect}" Margin="0,8,0,0" />
+                                <TextBlock Text="{l:L TermAutoReconnectHint}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="28,2,0,0" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

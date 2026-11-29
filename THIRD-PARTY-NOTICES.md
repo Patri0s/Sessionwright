@@ -10,12 +10,15 @@ Sessionwright includes or is built with the following third-party components. Ea
 | [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) | View-model helpers | (c) .NET Foundation and Contributors | MIT |
 | [Azure.Identity, Azure.Identity.Broker](https://github.com/Azure/azure-sdk-for-net) and the libraries they bring (Azure.Core, Microsoft Authentication Library) | Signing in to Azure | © Microsoft Corporation | MIT |
 | [.NET runtime and Windows Desktop runtime](https://github.com/dotnet/runtime) | Shipped inside the self-contained release | Copyright (c) .NET Foundation and Contributors | MIT |
+| [xterm.js](https://github.com/xtermjs/xterm.js) with its fit and search addons | Drawing the SSH terminal | Copyright (c) 2017-2019, The xterm.js authors; Copyright (c) 2014-2016, SourceLair Private Company; Copyright (c) 2012-2013, Christopher Jeffrey | MIT |
+| [Cascadia Code](https://github.com/microsoft/cascadia-code) (Cascadia Mono NF) | The SSH terminal's font | Copyright (c) 2019 - Present, Microsoft Corporation, with Reserved Font Name Cascadia Code | SIL Open Font License 1.1 (the text is in `src/Sessionwright/Assets/terminal/LICENSE-cascadia.txt`) |
+| [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) | Hosting the terminal's page | Copyright (C) Microsoft Corporation | The WebView2 SDK's own license (BSD-style, in the package) |
 
-The Remote Desktop ActiveX control (`mstscax.dll`) is part of Windows and is not distributed with Sessionwright.
+The Remote Desktop ActiveX control (`mstscax.dll`), the OpenSSH client (`ssh.exe`, `scp.exe`) and the WebView2 runtime are part of Windows or installed with it, and are not distributed with Sessionwright.
 
 ## MIT License
 
-The components above are licensed under the MIT License:
+The components marked MIT above are licensed under the MIT License:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 

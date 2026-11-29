@@ -97,6 +97,14 @@ Uruchom PowerShell na maszynie połączenia i przeczytaj wynik w oknie. Na poł�
 <img src="images/scripts.png" alt="Biblioteka skryptów" width="700">
 </div>
 
+### SSH na tej samej liście
+
+Połączenie może być połączeniem SSH. Otwiera terminal we własnym oknie, z tym samym kolorem środowiska, poświadczeniem, VPN-em i opcjami Azure co sesja pulpitu zdalnego. Samo łączenie wykonuje klient OpenSSH dostarczany z Windows, więc klucze, agent, `~/.ssh/config` i `known_hosts` są te, które już masz; Sessionwright dokłada okno wokół niego: zapisane hasło przekazywane tak, że nigdy nie trafia do wiersza poleceń, odcisk klucza nowego serwera pokazany, zanim mu zaufasz, wyszukiwanie, pliki przeciągane na terminal, serwer pośredni i przekierowania portów wybierane w ustawieniach połączenia.
+
+<div align="center">
+<img src="images/terminal.png" alt="Okno terminala z otwartym polem wyszukiwania" width="800">
+</div>
+
 ### Więcej szczegółów
 
 <details>
@@ -112,6 +120,20 @@ Uruchom PowerShell na maszynie połączenia i przeczytaj wynik w oknie. Na poł�
 - Przed połączeniem VPN skonfigurowany w Windows (logowanie poświadczeniem połączenia, hasło przekazywane bezpośrednio do Windows) albo dowolne polecenie: tylko wtedy, gdy serwer nie odpowiada, a sesja łączy się, gdy odpowie.
 - Linki do połączenia: *Kopiuj link do połączenia*, wklej do czatu, wiki albo maila, a kliknięcie otworzy ten sam serwer u każdego, kto ma Sessionwright, z jego własnymi poświadczeniami. To link https do małej strony, która przekazuje go do aplikacji; adres serwera po `#` nie opuszcza przeglądarki. Serwer spoza listy wymaga potwierdzenia.
 - Import z `.rdp`, Remote Desktop Connection Manager (`.rdg`) i mRemoteNG (`confCons.xml`); eksport z hasłami chronionymi wybranym hasłem.
+
+</details>
+
+<details>
+<summary><b>Terminal SSH</b></summary>
+
+- `ssh.exe` z Windows w oknie: rysuje go xterm.js, z dołączoną czcionką Cascadia Mono i ikonami Nerd Font, więc wiersz zachęty w rodzaju Oh My Posh wygląda tak, jak powinien.
+- Logowanie poświadczeniem połączenia (zapisane hasło odpowiada tylko na pytanie o własne konto na własnym hoście) albo własnym użytkownikiem i plikiem klucza połączenia; o hasło klucza pyta okno.
+- Przy nieznanym serwerze pokazywany jest odcisk jego klucza; zmieniony klucz jest odrzucany z opisem słownym. Klucze zostają w `known_hosts` OpenSSH.
+- *Połącz przez* inne połączenie SSH (serwer pośredni, z jego użytkownikiem, plikiem klucza i zapisanym hasłem) oraz przekierowania portów na czas połączenia: `L 5433:db.internal:5432`, `R 8080:localhost:3000`, `D 1080`.
+- Pliki i foldery upuszczone na terminal są kopiowane do folderu domowego na serwerze, z paskiem postępu; *Pobierz z serwera* ściąga je z powrotem.
+- <kbd>Ctrl</kbd>+<kbd>C</kbd> kopiuje zaznaczenie (a bez zaznaczenia przerywa), <kbd>Ctrl</kbd>+<kbd>V</kbd> wkleja i pyta przed wklejeniem kilku linii, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> szuka, <kbd>Ctrl</kbd> z kółkiem myszy zmienia rozmiar tekstu.
+- Tytuł okna podąża za tytułem powłoki; terminal, który wypisał coś w tle, dostaje kropkę; przyczyna zakończenia sesji jest opisana słowami, a po utracie połączenia terminal sam łączy się ponownie.
+- Pełny ekran z tym samym paskiem co sesja pulpitu zdalnego, mały podgląd zawsze na wierzchu, przyciski pod miniaturą na pasku zadań i własna strona w Ustawieniach.
 
 </details>
 
@@ -221,6 +243,7 @@ Więcej w [SECURITY.md](../SECURITY.md).
 - **Wylogowanie** używa interfejsu usług pulpitu zdalnego serwera, gdy odpowiada port 445. W przeciwnym razie wpisuje `logoff` w oknie Uruchom sesji pod zasłoną, co zależy od klawiatury i stanu sesji.
 - **Otwieranie linku w sesji** jest wpisywane tak samo; RDP nie ma do tego kanału.
 - **Skrypty** na połączeniu bez powiązania z Azure wymagają zdalnego PowerShella na maszynie: włączony WinRM, dostępny port 5985, konto administratora, a dla maszyny spoza Twojej domeny wpis w `TrustedHosts` na tym komputerze. Nazwy usług we wbudowanych skryptach Dynamics 365 pasują do standardowej maszyny deweloperskiej i mogą wymagać zmiany.
+- **SSH** wymaga klienta OpenSSH z Windows (funkcja opcjonalna, domyślnie obecna w Windows 10 i 11) oraz środowiska WebView2 (część Windows 11, w Windows 10 instalowane z Edge). Terminal idzie przez jedno inne połączenie, nie przez ich łańcuch. Połączenie przez inne oraz przekierowania portów były sprawdzane na serwerze testowym na tym samym komputerze, nie w prawdziwych sieciach.
 - **Mały podgląd** pokazuje obraz okna sesji: zminimalizowane okno go nie ma.
 - **Wybór monitorów** dla pełnego ekranu był sprawdzany na dwóch monitorach.
 - **Aktualizacje** pochodzą z wydań tego repozytorium, a instalator nie jest na razie podpisany.
@@ -239,6 +262,7 @@ dotnet run --project src/Sessionwright
 |---|---|
 | `src/Sessionwright` | Aplikacja (WPF). `RdpSession` hostuje kontrolkę ActiveX RDP, `SessionWindow` obsługuje jedną sesję, `Store` czyta i zapisuje plik danych, `AzureVms` rozmawia z Azure. |
 | `tests/Sessionwright.Tests` | Testy jednostkowe warstwy danych, importów, parsowania odpowiedzi Azure i innej logiki bez okna. |
+| `tests/smoke.ps1`, `tests/ssh.ps1` | Zbudowana aplikacja sterowana przez UI Automation: jej okna na zmyślonych danych oraz terminal SSH z jednorazowym serwerem (`tests/ssh/server.py`). |
 | `build/publish.ps1` | Pakuje wydanie (instalator, zip, pakiety aktualizacji). |
 | `.github/workflows` | Build i testy przy każdym wypchnięciu; wydanie po tagu `v*`. |
 
@@ -247,7 +271,7 @@ dotnet run --project src/Sessionwright
 | Katalog | Co zawiera |
 |---|---|
 | `Windows` | Okno główne (po pliku na każdą jego część), edytor, ustawienia i okna dialogowe. |
-| `Sessions` | Sesja pulpitu zdalnego: kontrolka, jej okno i to, co dzieje się wokół łączenia. |
+| `Sessions` | Sesja pulpitu zdalnego: kontrolka, jej okno i to, co dzieje się wokół łączenia. Oraz terminal SSH (`SshWindow`): `ssh.exe` w pseudokonsoli, pokazywany przez stronę z `Assets/terminal`. |
 | `Azure` | Maszyny wirtualne Azure: lista, uruchamianie i zatrzymywanie, synchronizacja grupy. |
 | `Data` | To, co jest zapisywane (połączenia, grupy, poświadczenia), oraz import i eksport. |
 | `Remote` | To, co robi się na samej maszynie: skrypty, zasilanie, zalogowani użytkownicy. |
@@ -291,4 +315,4 @@ Sessionwright jest udostępniany na [licencji MIT](../LICENSE). Licencje kompone
 
 ## Zbudowane z
 
-[WPF-UI](https://github.com/lepoco/wpfui) · [Velopack](https://github.com/velopack/velopack) · [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) · [Azure.Identity](https://github.com/Azure/azure-sdk-for-net) · kontrolka ActiveX pulpitu zdalnego dostarczana z Windows (`mstscax.dll`)
+[WPF-UI](https://github.com/lepoco/wpfui) · [Velopack](https://github.com/velopack/velopack) · [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) · [Azure.Identity](https://github.com/Azure/azure-sdk-for-net) · [xterm.js](https://github.com/xtermjs/xterm.js) · [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) · [Cascadia Code](https://github.com/microsoft/cascadia-code) · kontrolka ActiveX pulpitu zdalnego (`mstscax.dll`) i klient OpenSSH dostarczane z Windows

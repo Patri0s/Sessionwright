@@ -74,6 +74,8 @@
                     </StackPanel>
                 </DockPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <!-- While it counts down to trying again by itself -->
+                    <ui:Button x:Name="RetryStopButton" Content="{l:L SshRetryStop}" Click="RetryStop_Click" Margin="0,0,8,0" Visibility="Collapsed" />
                     <ui:Button x:Name="ReconnectButton" Content="{l:L Reconnect}" Icon="{ui:SymbolIcon ArrowClockwise24}" Appearance="Primary"
                                Click="Reconnect_Click" Margin="0,0,8,0" />
                     <ui:Button Content="{l:L CloseWindow}" Icon="{ui:SymbolIcon Dismiss24}" Click="Close_Click" />

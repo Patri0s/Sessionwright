@@ -362,6 +362,8 @@ public class AppSettings
     public bool TerminalCursorSteady { get; set; }
     /// <summary>Several lines are pasted into a terminal without being shown and asked about first.</summary>
     public bool TerminalPasteWithoutAsking { get; set; }
+    /// <summary>A terminal whose connection was lost is not connected again by itself.</summary>
+    public bool TerminalNoAutoReconnect { get; set; }
     public RdpOptions Rdp { get; set; } = new();
     /// <summary>Main window placement from the last session; null = default (centered).</summary>
     public WindowPlacement? MainPlacement { get; set; }

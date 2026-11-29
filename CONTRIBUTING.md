@@ -21,6 +21,14 @@ dotnet build -c Release
 ./tests/smoke.ps1 -Exe src/Sessionwright/bin/Release/net10.0-windows/Sessionwright.exe
 ```
 
+`tests/ssh.ps1` does the same for the SSH terminal, against a throwaway server it starts on 127.0.0.1 (`tests/ssh/server.py`): signing in with a password and with a key, sending and downloading a file, a connection through another one with forwarded ports, connecting again after the server went away. It needs Python 3 (asyncssh is installed into a virtual environment under its output folder at the first run) and a desktop, so the build workflow does not run it; run it yourself after a change to the terminal:
+
+```powershell
+./tests/ssh.ps1 -Exe src/Sessionwright/bin/Release/net10.0-windows/Sessionwright.exe
+```
+
+It types into the terminal through the clipboard (put back at the end) and adds the test server to your `known_hosts` for its duration.
+
 To try a build without touching your own connections, point it at another data file:
 
 ```powershell
