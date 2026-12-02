@@ -52,6 +52,10 @@ public sealed partial class RdpSession
         // for "logoff" is the command itself, and a command line with arguments may not be: "logoff" then, unforced,
         // rather than a sign-out that does nothing.
         var command = _startOpened ? "logoff" : "shutdown /l /f";
+        // For looking into what gets typed without signing anybody out: SESSIONWRIGHT_DRYRUN=1 types the command and
+        // leaves out the Enter; any other value is entered in the command's place ("notepad").
+        var dry = Environment.GetEnvironmentVariable("SESSIONWRIGHT_DRYRUN") is { Length: > 0 } value ? value : null;
+        if (dry is not (null or "1")) command = dry;
         Log.Info($"{Connection.Title}: typing {(_startOpened ? "logoff into Start's search" : "the forced sign-out into Run")}");
         if (!await TypeIntoRunAsync(command)) return await GiveUpAsync("the command could not be typed");
         // Run executes the command on Enter at once; Start search only once its results are in, which took over 1.5 s on a
@@ -60,6 +64,17 @@ public sealed partial class RdpSession
         var atEnter = await WaitForStillAsync(700, 5000);
         if (atEnter == null) await Task.Delay(1000); // cannot see the session: a fixed wait
         if (_disposed || Phase != SessionPhase.Ready) return false;
+        SaveProbe("typed");
+        // For looking into what gets typed without signing anybody out: everything but the Enter.
+        if (dry == "1") return await GiveUpAsync("a dry run: typed, not entered");
+        if (dry != null)
+        {
+            await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Enter));
+            await Task.Delay(3000);
+            SaveProbe("entered");
+            Log.Warn($"{Connection.Title}: the typed sign-out stopped: a dry run: another command entered");
+            return false;
+        }
         _intent = Intent.SignOut; // only now: a disconnect before the command was sent is no sign-out
         if (!await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Enter)))
         {
@@ -81,7 +96,12 @@ public sealed partial class RdpSession
     async Task<bool> GiveUpAsync(string why)
     {
         Log.Warn($"{Connection.Title}: the typed sign-out stopped: {why}");
-        if (!_disposed && Phase == SessionPhase.Ready) await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Escape));
+        // Twice: the first Esc closes a list of suggestions when one is open, and only the second the box itself.
+        for (var press = 0; press < 2 && !_disposed && Phase == SessionPhase.Ready; press++)
+        {
+            await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Escape));
+            await Task.Delay(200);
+        }
         return false;
     }
 
@@ -160,21 +180,36 @@ public sealed partial class RdpSession
     }
 
     /// <summary>
-    /// Types into the open Run box one character at a time, as by hand: Run completes from its history while one types,
-    /// and a burst got mixed up with its completion (DEV-13: half an address lost, a part repeated). A completion left
-    /// selected after the text is dropped with Delete, else Enter would run that instead. False when a key was refused
-    /// or the keyboard layout cannot type a character.
+    /// Types into the open Run box one character at a time, as by hand. Run completes from its history while one
+    /// types, and what it puts in got mixed up with what was typed: half an address lost and a part repeated on DEV-13,
+    /// "shutdown/fl" for "shutdown /l /f" on a slower connection, where the command had been run before and was
+    /// suggested at every letter. So the text starts with a space: nothing in the history starts with one, Run suggests
+    /// nothing (seen on a dev machine: no list, no completion), and it runs the command without the space. A completion
+    /// left selected after the text all the same is dropped with Delete, else Enter would run that instead. False when
+    /// a key was refused or the keyboard layout cannot type a character.
     /// </summary>
     async Task<bool> TypeIntoRunAsync(string text)
     {
+        text = " " + text;
         if (RemoteInput.Text(text) is null) return false;
         foreach (var ch in text)
         {
             if (!await SendKeysSureAsync(RemoteInput.Text(ch.ToString())!)) return false;
-            await Task.Delay(12);
+            await Task.Delay(TypeDelay);
         }
         await Task.Delay(300);
         return await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Delete));
+    }
+
+    // Between two characters; SESSIONWRIGHT_TYPE_DELAY overrides it, for finding out what a session can take.
+    static int TypeDelay => int.TryParse(Environment.GetEnvironmentVariable("SESSIONWRIGHT_TYPE_DELAY"), out var ms) && ms >= 0 ? ms : 40;
+
+    /// <summary>With SESSIONWRIGHT_PROBE set to a folder: the session as it shows now, saved there, to see what a step left on screen.</summary>
+    void SaveProbe(string what)
+    {
+        if (Environment.GetEnvironmentVariable("SESSIONWRIGHT_PROBE") is not { Length: > 0 } folder || Sample() == null) return;
+        try { _probe?.Save(System.IO.Path.Combine(folder, $"{what}-{DateTime.Now:HHmmss-fff}.png")); }
+        catch (Exception ex) { Log.Warn($"{Connection.Title}: probe dump failed: {ex.Message}"); }
     }
 
     /// <summary>
