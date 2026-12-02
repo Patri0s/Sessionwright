@@ -15,6 +15,13 @@ static class WhatsNew
     /// </summary>
     internal static readonly (string Day, (string En, string Pl)[] Items)[] Entries =
     [
+        ("2026-12-02",
+        [
+            ("Signing out by typing no longer gets its command mixed up: what is typed into Run starts with a space, so Run suggests nothing from its history while it is typed (on a slower connection the suggestions turned \"shutdown /l /f\" into \"shutdown/fl\").",
+             "Wylogowanie przez wpisywanie nie miesza już polecenia: tekst wpisywany w oknie Uruchom zaczyna się od spacji, więc Uruchom niczego nie podpowiada z historii w trakcie pisania (na wolniejszym łączu podpowiedzi zamieniały „shutdown /l /f” w „shutdown/fl”)."),
+            ("The search understands \"who is on srv01\" (and \"kto jest na srv01\"), as its examples have always said.",
+             "Wyszukiwarka rozumie „who is on srv01” (i „kto jest na srv01”), tak jak od początku podawały przykłady."),
+        ]),
         ("2026-11-29",
         [
             ("Signing out by typing is surer: Run is told from Start by its size (in a small session window it was mistaken for Start, and the sign-out was then not forced), Win+R and a key that did not arrive are tried again, and nothing is left typed in the session when it fails. A machine in Azure is signed out through Azure before a failure is reported.",

@@ -28,7 +28,8 @@ public static class Palette
     }.OrderByDescending(v => v.Item1.Length).ToArray();
 
     // Read as a sentence: "zalogowani na X", "sign out of X", "rozłącz z X".
-    static readonly string[] Fillers = ["na ", "on ", "of ", "from ", "z ", "ze ", "to ", "do "];
+    // The longer ones first: "who is on srv01" is a question about srv01, not about something called "is on srv01".
+    static readonly string[] Fillers = ["is on ", "jest na ", "na ", "on ", "of ", "from ", "z ", "ze ", "to ", "do "];
 
     /// <summary>The verb the text starts with and the rest (a connection to look for; may be empty), or null.</summary>
     public static (PaletteVerb Verb, string Target)? Parse(string text)
