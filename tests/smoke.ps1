@@ -5,7 +5,7 @@
     fails when a window does not open, an error dialog appears, the log has an error, or the app does not close cleanly.
     Catches what the unit tests cannot see: a window that throws while it opens, an error at startup.
 .EXAMPLE
-    ./tests/smoke.ps1 -Exe src/Sessionwright/bin/Release/net10.0-windows/Sessionwright.exe
+    ./tests/smoke.ps1 -Exe src/Sessionwright/bin/Release/net10.0-windows10.0.19041.0/Sessionwright.exe
 #>
 [CmdletBinding()]
 param(

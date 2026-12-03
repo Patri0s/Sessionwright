@@ -110,6 +110,62 @@ public static class MasterPassword
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException) { return false; }
     }
 
+    // ---------- Windows Hello, on this PC ----------
+
+    static string HelloFile(MasterProtection m) => Path.Combine(RememberFolder, Convert.ToHexString(m.Salt) + ".hello");
+
+    // Per master password: Hello's key for one does not open another's (a portable copy, a changed password).
+    static byte[] HelloText(MasterProtection m) => [.. "Sessionwright master "u8, .. m.Salt];
+
+    public static bool HelloOn(MasterProtection m) => File.Exists(HelloFile(m));
+
+    /// <summary>The key in memory sealed with Windows Hello's, for <see cref="TryHello"/>; false when Hello was cancelled.</summary>
+    public static bool UseHello(MasterProtection m)
+    {
+        if (!Holds(m) || WindowsHello.Key(HelloText(m), create: true) is not { } hello) return false;
+        try
+        {
+            Directory.CreateDirectory(RememberFolder);
+            File.WriteAllBytes(HelloFile(m), Importer.ExportProtection.Seal(hello, Convert.ToBase64String(_key!)));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Info($"Windows Hello not set up: {ex.Message}");
+            return false;
+        }
+    }
+
+    public static void StopHello(MasterProtection m)
+    {
+        try { File.Delete(HelloFile(m)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Unlocks with Windows Hello when it was set up for <paramref name="m"/> here; false when cancelled.</summary>
+    public static bool TryHello(MasterProtection m)
+    {
+        byte[] sealedKey;
+        try
+        {
+            if (!HelloOn(m)) return false;
+            sealedKey = File.ReadAllBytes(HelloFile(m));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        if (WindowsHello.Key(HelloText(m), create: false) is not { } hello) return false;
+        var key = Importer.ExportProtection.Open(hello, sealedKey) is { } text ? Convert.FromBase64String(text) : null;
+        if (key == null || !Fits(m, key))
+        {
+            // Hello's key changed (its PIN was reset, the key pair deleted): the master password, and Hello set up again.
+            Log.Warn("Windows Hello no longer opens the master password; it is asked for instead");
+            StopHello(m);
+            return false;
+        }
+        (_key, _of, _declined) = (key, m, false);
+        Changed?.Invoke();
+        return true;
+    }
+
     public static void Forget(MasterProtection m)
     {
         try { File.Delete(RememberFile(m)); }
@@ -121,6 +177,7 @@ public static class MasterPassword
     {
         try { if (Directory.Exists(RememberFolder)) Directory.Delete(RememberFolder, recursive: true); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        WindowsHello.Delete();
     }
 
     /// <summary>The password of a sealed secret; asks for the master password when it is not in memory.</summary>
@@ -159,7 +216,11 @@ public static class MasterPassword
             Log.Warn($"Master password: the saved password of \"{lost.Name}\" could not be read and is removed");
             lost.Secret = null;
         }
-        if (old != null) Forget(old);
+        if (old != null)
+        {
+            Forget(old);
+            StopHello(old);
+        }
         var m = new MasterProtection { Salt = RandomNumberGenerator.GetBytes(16), Notes = old?.Notes ?? false, LockWithWindows = old?.LockWithWindows ?? false };
         (_key, _of, _declined) = (Key(m, password), m, false);
         m.Check = Importer.ExportProtection.Seal(_key, CheckText);
@@ -178,6 +239,7 @@ public static class MasterPassword
         var readable = Readable(data, IsSealed);
         data.Settings.Master = null;
         Lock(m);
+        StopHello(m);
         foreach (var (credential, plain) in readable) credential.Secret = Store.Protect(plain);
         return true;
     }

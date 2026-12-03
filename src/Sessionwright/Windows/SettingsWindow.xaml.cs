@@ -67,6 +67,8 @@ public partial class SettingsWindow : FluentWindow
         _showingProtection = true;
         MasterLockBox.IsChecked = Settings.Master?.LockWithWindows == true;
         MasterNotesBox.IsChecked = Settings.Master?.Notes == true;
+        MasterHelloBox.IsChecked = Settings.Master is { } m && MasterPassword.HelloOn(m);
+        MasterHelloBox.Visibility = WindowsHello.Available ? Visibility.Visible : Visibility.Collapsed;
         _showingProtection = false;
         PortablePanel.Visibility = Store.PortableRoot != null ? Visibility.Visible : Visibility.Collapsed;
         var beside = string.Equals(App.Store.Path, Store.PortableDataPath, StringComparison.OrdinalIgnoreCase);
@@ -79,9 +81,11 @@ public partial class SettingsWindow : FluentWindow
     {
         // The current one first: a change must be able to read what it re-encrypts.
         if (Settings.Master != null && !MasterPassword.Unlocked && MasterPassword.Ask?.Invoke() != true) return false;
+        var hello = Settings.Master is { } old && MasterPassword.HelloOn(old);
         if (PasswordPrompt.Ask(this, Loc.Get("MasterSetMessage"), confirm: true, button: Loc.Get("MasterSetButton"),
                 minLength: MasterPassword.MinLength, label: Loc.Get("MasterPassword")) is not { } password
             || !MasterPassword.Set(App.Store.Data, password)) return false;
+        if (hello) MasterPassword.UseHello(Settings.Master!); // Hello's key was the old password's: sealed again for the new one
         TrySave();
         Log.Info("Master password set");
         ShowProtection();
@@ -111,6 +115,13 @@ public partial class SettingsWindow : FluentWindow
             }
             MasterPassword.OpenNotes(App.Store.Data);
             master.Notes = MasterNotesBox.IsChecked == true;
+        }
+        else if (sender == MasterHelloBox)
+        {
+            // Per PC, beside the remembered keys: nothing in the data file changes.
+            if (MasterHelloBox.IsChecked != true) MasterPassword.StopHello(master);
+            else if (!MasterPassword.Ensure(master) || !MasterPassword.UseHello(master)) ShowProtection();
+            return;
         }
         else master.LockWithWindows = MasterLockBox.IsChecked == true;
         TrySave();

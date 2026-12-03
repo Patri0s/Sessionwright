@@ -12,7 +12,7 @@
     at the end) and adds "[127.0.0.1]:<port>" to the user's known_hosts for its duration (removed at the end unless it
     was there before). Not run by the build workflow: it wants a desktop.
 .EXAMPLE
-    ./tests/ssh.ps1 -Exe src/Sessionwright/bin/Release/net10.0-windows/Sessionwright.exe
+    ./tests/ssh.ps1 -Exe src/Sessionwright/bin/Release/net10.0-windows10.0.19041.0/Sessionwright.exe
 #>
 [CmdletBinding()]
 param(

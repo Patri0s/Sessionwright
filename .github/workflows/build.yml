@@ -19,7 +19,7 @@ jobs:
       # Starts the built app and opens its windows: catches errors that only show with a window on screen.
       - name: Start-up smoke test
         shell: powershell
-        run: ./tests/smoke.ps1 -Exe src/Sessionwright/bin/Release/net10.0-windows/Sessionwright.exe -OutDir smoke
+        run: ./tests/smoke.ps1 -Exe src/Sessionwright/bin/Release/net10.0-windows10.0.19041.0/Sessionwright.exe -OutDir smoke
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

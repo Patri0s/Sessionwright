@@ -21,6 +21,8 @@ static class WhatsNew
              "Pulpit zdalny może łączyć się przez połączenie SSH: wybierz je na karcie SSH w ustawieniach połączenia, a Sessionwright przed połączeniem otworzy przez nie tunel (z jego użytkownikiem, plikiem klucza i zapisanym hasłem). Dla serwera, którego port RDP nie jest dostępny z Twojego komputera; tunel kończy się razem z sesją."),
             ("A history of connections: every session and terminal with when, as whom, how long and how it ended, also the connects that failed and why. Under More › Connection history, or History in a connection's menu; the recent cards on the home page say when each was last used.",
              "Historia połączeń: każda sesja i terminal z datą, kontem, czasem trwania i sposobem zakończenia, także nieudane połączenia z powodem. W menu Więcej › Historia połączeń albo Historia w menu połączenia; ostatnio używane karty na stronie głównej mówią, kiedy były użyte."),
+            ("The master password can be unlocked with Windows Hello (fingerprint, face or PIN): turn it on under Settings › Password protection, on each PC. The master password stays for when Hello is cancelled.",
+             "Hasło główne można odblokować przez Windows Hello (odcisk palca, twarz lub PIN): włącz to w Ustawienia › Ochrona haseł, na każdym komputerze osobno. Hasło główne zostaje na wypadek anulowania Hello."),
         ]),
         ("2026-12-02",
         [

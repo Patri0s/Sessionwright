@@ -380,6 +380,7 @@ public static class Loc
         ["ExportPasswordMissing"] = ("Enter the password.", "Wpisz hasło."),
         ["ExportPasswordShort"] = ("At least {0} characters.", "Co najmniej {0} znaków."),
         ["MasterPassword"] = ("Master password", "Hasło główne"),
+        ["MasterHello"] = ("Unlock with Windows Hello on this PC (fingerprint, face or PIN)", "Odblokowuj przez Windows Hello na tym komputerze (odcisk palca, twarz lub PIN)"),
         ["MasterLockWithWindows"] = ("Lock the passwords when Windows is locked", "Blokuj hasła po zablokowaniu Windows"),
         ["MasterNotes"] = ("Encrypt the notes too", "Szyfruj też notatki"),
         ["MasterNotesHint"] = ("Notes then show (in the list, the search and the editor) only once the master password was entered.", "Notatki widać wtedy (na liście, w wyszukiwaniu i w edytorze) dopiero po podaniu hasła głównego."),

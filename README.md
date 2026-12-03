@@ -180,7 +180,7 @@ A connection can be an SSH one. It opens a terminal in a window of its own, with
 
 ### Install
 
-Requires Windows 10 or 11 (x64). No administrator rights needed.
+Requires Windows 10 (1809 or later) or 11 (x64). No administrator rights needed.
 
 1. Download **`Sessionwright-win-Setup.exe`** from the [latest release](https://github.com/Patri0s/Sessionwright/releases/latest).
 2. Run it. Sessionwright installs for the current user into `%LocalAppData%\Sessionwright`.
@@ -236,7 +236,7 @@ Scripts run through Azure Run Command: the script runs as SYSTEM, takes up to a 
 | | |
 |---|---|
 | **Where** | Everything is in `%APPDATA%\Sessionwright\data.json` (set `SESSIONWRIGHT_DATA` to use another path). It is written atomically with a backup copy, and a damaged file is kept and restored from the last good one. |
-| **Passwords** | Encrypted with Windows DPAPI for your account: the file is useless on another account or PC. Or with a master password (PBKDF2-SHA256, 600,000 iterations, AES-GCM): the file then opens wherever you enter it, and a forgotten master password cannot be recovered. Notes can be encrypted with it too, and the passwords can lock together with Windows. Azure tokens live in the encrypted MSAL cache, never in the data file. |
+| **Passwords** | Encrypted with Windows DPAPI for your account: the file is useless on another account or PC. Or with a master password (PBKDF2-SHA256, 600,000 iterations, AES-GCM): the file then opens wherever you enter it, and a forgotten master password cannot be recovered. Notes can be encrypted with it too, and the passwords can lock together with Windows. On a PC with Windows Hello, a fingerprint, face or PIN can unlock it instead: the master key is then sealed with a key that only Hello's prompt gives out, kept on that PC only, and the master password stays the way in when Hello is cancelled or changed. Azure tokens live in the encrypted MSAL cache, never in the data file. |
 | **One writer** | One Sessionwright uses a data file at a time; a second one says so instead of overwriting changes. |
 | **Telemetry** | None. Sessionwright connects only to your servers, to Azure (when you sign in) and to the update feed. |
 | **Diagnostics** | A log is at `%APPDATA%\Sessionwright\sessionwright.log`. *Settings → Updates and data → Save a problem report* makes a zip with the log and the data file stripped of passwords, notes, script text and the secret parts of link addresses. |

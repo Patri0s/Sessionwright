@@ -213,7 +213,8 @@ public partial class App : Application
 
     static bool Unlock(MasterProtection master)
     {
-        if (MasterPassword.TryRemembered(master)) return true;
+        // Hello cancelled: the master password, as without it.
+        if (MasterPassword.TryRemembered(master) || MasterPassword.TryHello(master)) return true;
         var owner = Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Current.MainWindow;
         string? error = null;
         while (PasswordPrompt.AskMaster(owner, error) is var (password, remember))
