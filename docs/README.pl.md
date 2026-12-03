@@ -63,6 +63,7 @@ uruchomienie maszyny, sprawdzenie, kto jest zalogowany, wykonanie na niej skrypt
 - Wylogowanie, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Del</kbd>, ponowne łączenie
 - Mały podgląd zawsze na wierzchu
 - Jakość łącza widoczna od razu
+- Przez serwer SSH, z historią każdego połączenia
 
 </td>
 <td width="33%" valign="top">
@@ -117,6 +118,7 @@ Połączenie może być połączeniem SSH. Otwiera terminal we własnym oknie, z
 - Notatki i linki przy połączeniu lub grupie; link grupy może być szablonem (`https://{name}.example.com`).
 - Dostępność hostów widoczna od razu (test TCP portu RDP).
 - Wspólne listy dla zespołu: plik na OneDrive, udziale sieciowym albo pod adresem https pokazuje się pod Twoją grupą, tylko do odczytu. Nie zawiera haseł: własne poświadczenie, VPN i kolor ustawiasz na grupie, a połączenia z listy je dziedziczą. Lista jest wczytywana przy każdym starcie, a gdy udział jest niedostępny, pokazuje się z kopii na Twoim komputerze.
+- Pulpit zdalny przez połączenie SSH: dla serwera, którego port RDP nie jest dostępny z Twojego komputera, Sessionwright otwiera tunel przez wybrane połączenie SSH (z jego użytkownikiem, plikiem klucza i zapisanym hasłem) i łączy się przez niego. Na serwerze nie trzeba niczego instalować, a tunel kończy się razem z sesją.
 - Przed połączeniem VPN skonfigurowany w Windows (logowanie poświadczeniem połączenia, hasło przekazywane bezpośrednio do Windows) albo dowolne polecenie: tylko wtedy, gdy serwer nie odpowiada, a sesja łączy się, gdy odpowie.
 - Linki do połączenia: *Kopiuj link do połączenia*, wklej do czatu, wiki albo maila, a kliknięcie otworzy ten sam serwer u każdego, kto ma Sessionwright, z jego własnymi poświadczeniami. To link https do małej strony, która przekazuje go do aplikacji; adres serwera po `#` nie opuszcza przeglądarki. Serwer spoza listy wymaga potwierdzenia.
 - Import z `.rdp`, Remote Desktop Connection Manager (`.rdg`) i mRemoteNG (`confCons.xml`); eksport z hasłami chronionymi wybranym hasłem.
@@ -147,6 +149,7 @@ Połączenie może być połączeniem SSH. Otwiera terminal we własnym oknie, z
 - Mały podgląd sesji zawsze na wierzchu, żeby mieć oko na długi build podczas innej pracy.
 - Każde połączenie otwiera się tam, gdzie było ostatnio: monitor, pozycja i rozmiar.
 - Ulubione i ostatnie połączenia na liście szybkiego dostępu na pasku zadań.
+- Historia każdej sesji i terminala: kiedy, jako kto, jak długo i jak się zakończyła (wylogowanie, sesja zostawiona na serwerze, błąd i jego powód), z wyszukiwaniem, dla wszystkich połączeń albo jednego. Dwuklik łączy ponownie. Tylko na tym komputerze, bez adresów i haseł.
 
 </details>
 
@@ -241,6 +244,7 @@ Więcej w [SECURITY.md](../SECURITY.md).
 ## Znane ograniczenia
 
 - **Wylogowanie** używa interfejsu usług pulpitu zdalnego serwera, gdy odpowiada port 445. W przeciwnym razie wpisuje `logoff` w oknie Uruchom sesji pod zasłoną, co zależy od klawiatury i stanu sesji.
+- **Pulpit zdalny przez SSH** łączy się z końcem tunelu na Twoim komputerze (127.0.0.1), więc certyfikat serwera nie ma tej nazwy: Pulpit zdalny ostrzega o tym, chyba że w Ustawieniach włączone jest *Łącz bez ostrzeżenia o certyfikacie serwera*.
 - **Otwieranie linku w sesji** jest wpisywane tak samo; RDP nie ma do tego kanału.
 - **Skrypty** na połączeniu bez powiązania z Azure wymagają zdalnego PowerShella na maszynie: włączony WinRM, dostępny port 5985, konto administratora, a dla maszyny spoza Twojej domeny wpis w `TrustedHosts` na tym komputerze. Nazwy usług we wbudowanych skryptach Dynamics 365 pasują do standardowej maszyny deweloperskiej i mogą wymagać zmiany.
 - **SSH** wymaga klienta OpenSSH z Windows (funkcja opcjonalna, domyślnie obecna w Windows 10 i 11) oraz środowiska WebView2 (część Windows 11, w Windows 10 instalowane z Edge). Terminal idzie przez jedno inne połączenie, nie przez ich łańcuch. Połączenie przez inne oraz przekierowania portów były sprawdzane na serwerze testowym na tym samym komputerze, nie w prawdziwych sieciach.

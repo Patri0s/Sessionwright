@@ -59,6 +59,8 @@ public partial class MainWindow
 
     void Scripts_Click(object sender, RoutedEventArgs e) => new ScriptsWindow { Owner = this }.ShowDialog();
 
+    void History_Click(object sender, RoutedEventArgs e) => new HistoryWindow(null) { Owner = this }.Show();
+
     // Open sessions keep their own copy of the password; the next use of a saved one asks for the master password.
     void LockPasswords_Click(object sender, RoutedEventArgs e)
     {

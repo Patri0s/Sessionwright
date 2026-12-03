@@ -15,6 +15,13 @@ static class WhatsNew
     /// </summary>
     internal static readonly (string Day, (string En, string Pl)[] Items)[] Entries =
     [
+        ("2026-12-03",
+        [
+            ("A remote desktop can go through an SSH connection: pick it on the SSH tab of the connection's settings, and Sessionwright opens a tunnel through it (with its user, key file and saved password) before connecting. For a server whose RDP port is not reached from your PC; the tunnel ends with the session.",
+             "Pulpit zdalny może łączyć się przez połączenie SSH: wybierz je na karcie SSH w ustawieniach połączenia, a Sessionwright przed połączeniem otworzy przez nie tunel (z jego użytkownikiem, plikiem klucza i zapisanym hasłem). Dla serwera, którego port RDP nie jest dostępny z Twojego komputera; tunel kończy się razem z sesją."),
+            ("A history of connections: every session and terminal with when, as whom, how long and how it ended, also the connects that failed and why. Under More › Connection history, or History in a connection's menu; the recent cards on the home page say when each was last used.",
+             "Historia połączeń: każda sesja i terminal z datą, kontem, czasem trwania i sposobem zakończenia, także nieudane połączenia z powodem. W menu Więcej › Historia połączeń albo Historia w menu połączenia; ostatnio używane karty na stronie głównej mówią, kiedy były użyte."),
+        ]),
         ("2026-12-02",
         [
             ("Signing out by typing no longer gets its command mixed up: what is typed into Run starts with a space, so Run suggests nothing from its history while it is typed (on a slower connection the suggestions turned \"shutdown /l /f\" into \"shutdown/fl\").",

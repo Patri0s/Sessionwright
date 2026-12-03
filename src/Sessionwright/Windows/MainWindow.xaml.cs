@@ -281,7 +281,10 @@ public partial class MainWindow : FluentWindow
             System.Windows.Automation.AutomationProperties.SetName(button, c.Title);
             // On a double-click, like the list's rows and the other cards here (see Card_PreviewMouseLeftButtonDown): a
             // single click that only meant to bring the window forward opened a session. Enter and Space still connect.
+            // With the last use from the history, read when it shows: the cards stay while the history grows.
             button.ToolTip = Loc.Get("CardConnectTip");
+            button.ToolTipOpening += (_, _) => button.ToolTip = History.Last(c) is { } last
+                ? Loc.Format("CardLastUsedTip", last.When, last.Length) + "\n" + Loc.Get("CardConnectTip") : Loc.Get("CardConnectTip");
             button.Click += ConnectButton_Click;
             button.PreviewMouseLeftButtonDown += Card_PreviewMouseLeftButtonDown;
             button.PreviewMouseLeftButtonUp += Card_PreviewMouseLeftButtonUp;

@@ -375,11 +375,14 @@
                     <StackPanel TextBoxBase.TextChanged="Field_Changed" Selector.SelectionChanged="Field_Changed">
                         <TextBlock Text="{l:L SshJump}" Style="{StaticResource FieldLabel}" />
                         <ComboBox x:Name="SshJumpBox" AutomationProperties.Name="{l:L SshJump}" />
-                        <TextBlock Text="{l:L SshJumpHint}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
-                        <TextBlock Text="{l:L SshForwards}" Style="{StaticResource FieldLabel}" />
-                        <ui:TextBox x:Name="SshForwardsBox" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="92" VerticalContentAlignment="Top"
-                                    FontFamily="Cascadia Mono, Consolas" PlaceholderText="L 5433:db.internal:5432" AutomationProperties.Name="{l:L SshForwards}" />
-                        <TextBlock Text="{l:L SshForwardsHint}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                        <!-- Worded for the protocol: a jump host for a terminal, a tunnel for a remote desktop -->
+                        <TextBlock x:Name="SshJumpHintText" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                        <StackPanel x:Name="SshForwardsFields">
+                            <TextBlock Text="{l:L SshForwards}" Style="{StaticResource FieldLabel}" />
+                            <ui:TextBox x:Name="SshForwardsBox" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="92" VerticalContentAlignment="Top"
+                                        FontFamily="Cascadia Mono, Consolas" PlaceholderText="L 5433:db.internal:5432" AutomationProperties.Name="{l:L SshForwards}" />
+                            <TextBlock Text="{l:L SshForwardsHint}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

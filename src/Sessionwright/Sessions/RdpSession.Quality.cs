@@ -23,7 +23,8 @@ public sealed partial class RdpSession
     void StartLatencyProbe()
     {
         _latency?.Cancel();
-        if (!string.IsNullOrWhiteSpace(_options.Gateway)) return; // the handshake would time the gateway, not the server
+        // The handshake would time the gateway, or the tunnel's end on this PC, not the server.
+        if (!string.IsNullOrWhiteSpace(_options.Gateway) || Tunnel != null) return;
         var cancel = (_latency = new CancellationTokenSource()).Token;
         _ = LatencyLoopAsync(cancel);
     }

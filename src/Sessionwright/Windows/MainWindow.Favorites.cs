@@ -238,6 +238,11 @@ public partial class MainWindow
 
     void Menu_StopVm(object sender, RoutedEventArgs e) => _ = Machines.StopAsync(this, VmTargets(running: true));
 
+    void Menu_History(object sender, RoutedEventArgs e)
+    {
+        if (Selected is Connection c) new HistoryWindow(c) { Owner = this }.Show();
+    }
+
     void Menu_SignedIn(object sender, RoutedEventArgs e)
     {
         if (Selected is Connection c) new SignedInWindow(c) { Owner = this }.ShowDialog();

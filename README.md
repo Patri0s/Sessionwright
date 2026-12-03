@@ -65,6 +65,7 @@ starting the machine, seeing who is signed in, running a script on it.
 - Sign out, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Del</kbd>, reconnect
 - Small always-on-top view
 - Connection quality at a glance
+- Through an SSH server, and a history of every connect
 
 </td>
 <td width="33%" valign="top">
@@ -119,6 +120,7 @@ A connection can be an SSH one. It opens a terminal in a window of its own, with
 - Notes and web links on a connection or a group; a group's link can be a template (`https://{name}.example.com`).
 - Host availability at a glance (a TCP check of the RDP port).
 - Shared lists for a team: a file on OneDrive, a network share or behind an https address shows under a group of yours, read-only. It carries no passwords: you set your own credential, VPN and color on the group, and the list's connections inherit them. It is read again at every start and shows from a copy on your PC when the share is away.
+- A remote desktop through an SSH connection: for a server whose RDP port is not reached from your PC, Sessionwright opens a tunnel through the SSH connection you pick (with its user, key file and saved password) and connects through it. Nothing else to install on the server, and the tunnel ends with the session.
 - Before connecting, a VPN set up in Windows (signed in with the connection's own credential, the password handed to Windows directly) or any command: run only when the server does not answer, and the session connects once it does.
 - Links to a connection: *Copy link to this connection*, paste it into a chat, a wiki or an e-mail, and a click opens the same server for whoever has Sessionwright, with their own credentials. The link is an https one to a small page that hands it to the app; the server address after `#` never leaves the browser. A server that is not in their list asks first.
 - Import from `.rdp`, Remote Desktop Connection Manager (`.rdg`) and mRemoteNG (`confCons.xml`); export with passwords protected by a password of your choice.
@@ -149,6 +151,7 @@ A connection can be an SSH one. It opens a terminal in a window of its own, with
 - A small always-on-top view of a session, to keep an eye on a long build while you work elsewhere.
 - Every connection opens where it was last time: monitor, position and size.
 - Favorites and recent connections on the taskbar jump list.
+- A history of every session and terminal: when, as whom, how long, and how it ended (signed out, left running, failed and why), searchable, for all connections or one. A double-click connects again. Kept on this PC only, without addresses or passwords.
 
 </details>
 
@@ -243,6 +246,7 @@ More in [SECURITY.md](SECURITY.md).
 ## Known limits
 
 - **Sign-out** uses the server's Remote Desktop Services API when port 445 answers. Otherwise it types `logoff` into the session's Run box under a cover, which depends on the keyboard and the session's state.
+- **A remote desktop through SSH** connects to the tunnel's end on your PC (127.0.0.1), so the server's certificate does not carry that name: Remote Desktop warns about it unless *Connect without the server certificate warning* is on in Settings.
 - **Opening a link in a session** is typed the same way; RDP has no channel for it.
 - **Scripts** on a connection without an Azure link need PowerShell remoting on the machine: WinRM on, port 5985 reachable, an administrator's account, and for a machine outside your domain an entry in this PC's `TrustedHosts`. The service names in the built-in Dynamics 365 scripts fit a standard development VM and may need editing for yours.
 - **SSH** needs the OpenSSH client of Windows (an optional feature, there by default on Windows 10 and 11) and the WebView2 runtime (part of Windows 11, installed with Edge on Windows 10). A terminal goes through one other connection, not a chain of them. The connection through another one and the forwarded ports were verified against a test server on the same PC, not across real networks.

@@ -37,6 +37,17 @@ public sealed class NodeEditTests : IDisposable
         Assert.Equal(("F&O", "https://example.com/fo"), (link.Name, link.Url));
     }
 
+    // A remote desktop keeps the SSH connection it is tunnelled through; a connection cannot go through itself.
+    [Fact]
+    public void ARemoteDesktopKeepsTheConnectionItGoesThrough()
+    {
+        var (store, c, via) = (NewStore(), new Connection(), Guid.NewGuid());
+        Assert.Null(NodeEdit.Save(store, c, Form(f => f.SshJumpId = via)));
+        Assert.Equal((ConnectionProtocol.Rdp, (Guid?)via), (c.Protocol, c.SshJumpId));
+        Assert.Null(NodeEdit.Save(store, c, Form(f => f.SshJumpId = c.Id)));
+        Assert.Null(c.SshJumpId);
+    }
+
     // "host:port" in the host box wins over the port box; without it the port box counts, and has to be a port.
     [Theory]
     [InlineData("srv01:3390", "3389", 3390)]

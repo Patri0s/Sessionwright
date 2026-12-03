@@ -135,7 +135,7 @@ public sealed class SessionManager
 
         var session = new RdpSession(c, r.Options, r.User, r.Domain, r.Password)
         {
-            GroupPath = GroupPath(c), Prepare = PrepareAsync, ShutDownVmAfter = c.AzureVm != null && Store.ShutDownVmAfterOf(c),
+            GroupPath = GroupPath(c), Prepare = PrepareRdpAsync, ShutDownVmAfter = c.AzureVm != null && Store.ShutDownVmAfterOf(c),
         };
         session.ReconnectRequested += Reconnect;
         session.AddressChanged += ShowAccounts;
@@ -145,6 +145,23 @@ public sealed class SessionManager
         {
             if (e.PropertyName == nameof(RdpSession.Phase) && session.Phase is SessionPhase.Ready or SessionPhase.Disconnected or SessionPhase.Closed)
                 DataChanged?.Invoke(false);
+        };
+        // Its history: a visit from the sign-in to its end; a connect that failed before one, as a failure. Looked at
+        // once the change is whole: the phase is set before the message and the error mark that go with it.
+        Visit? visit = null;
+        session.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(RdpSession.Phase)) return;
+            Application.Current.Dispatcher.BeginInvoke(() =>
+            {
+                if (session.Phase == SessionPhase.Ready) visit ??= History.Begin(c, session.Account);
+                else if (session.Phase is SessionPhase.Disconnected or SessionPhase.Closed && visit != null)
+                {
+                    History.Finish(visit, c.LeftRunningAt == null ? VisitEnd.SignedOut : VisitEnd.Disconnected, session.IsError ? session.Message : null);
+                    visit = null;
+                }
+                else if (session.Phase == SessionPhase.Disconnected && session.IsError) History.Failed(c, session.Account, session.Message);
+            }, System.Windows.Threading.DispatcherPriority.Background);
         };
         session.Closed += s =>
         {
@@ -167,6 +184,43 @@ public sealed class SessionManager
         s.Configure(r.Options, r.User, r.Domain, r.Password);
         ShowAccounts(); // "Connect as" another account
         s.Restart();
+    }
+
+    /// <summary>The SSH connection a remote desktop goes through (<see cref="SshTunnel"/>), when it names one that is still there.</summary>
+    internal static Connection? ViaOf(Connection c) =>
+        c.Protocol == ConnectionProtocol.Rdp && c.SshJumpId is { } id ? Store.Data.Connections.FirstOrDefault(o => o.Id == id && o.Protocol == ConnectionProtocol.Ssh) : null;
+
+    /// <summary>
+    /// A remote desktop's preparing. Through an SSH connection: the Azure VM behind it (started when off), then the
+    /// tunnel; no VPN, command or wake-up, which are for a server reached from this PC. Otherwise as any connection's.
+    /// </summary>
+    async Task<bool> PrepareRdpAsync(RdpSession s, CancellationToken cancel)
+    {
+        s.Tunnel = null; // the connect before's
+        var c = s.Connection;
+        if (c.SshJumpId == null) return await PrepareAsync(s, cancel);
+        if (ViaOf(c) is not { } via)
+        {
+            s.Halt(Loc.Get("TunnelViaGone"));
+            return false;
+        }
+        if (!await PrepareAzureAsync(s, cancel)) return false;
+        s.Message = Loc.Format("TunnelOpening", via.Title);
+        SshTunnel tunnel;
+        try { tunnel = await SshTunnel.OpenAsync(c, via, () => WindowOf(s), cancel); }
+        catch (TunnelException ex)
+        {
+            s.Halt(ex.Message);
+            return false;
+        }
+        // The window was closed while it opened: the session is gone, and its tunnel goes too.
+        if (cancel.IsCancellationRequested)
+        {
+            tunnel.Dispose();
+            return false;
+        }
+        s.Tunnel = tunnel;
+        return true;
     }
 
     /// <summary>

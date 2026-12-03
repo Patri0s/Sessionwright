@@ -189,13 +189,15 @@ public partial class EditorWindow : FluentWindow
         ShowProtocolFields();
     }
 
-    // A terminal has no remote desktop settings: their tab goes, and the field for its own account comes.
+    // A terminal has no remote desktop settings: their tab goes, and the field for its own account comes. The SSH tab
+    // stays for a remote desktop, for the connection it is tunnelled through, without the ports a terminal forwards.
     void ShowProtocolFields()
     {
         var ssh = Choice.Get(ProtocolBox) is ConnectionProtocol.Ssh;
         SshFields.Visibility = ssh ? Visibility.Visible : Visibility.Collapsed;
         RdpTab.Visibility = ssh ? Visibility.Collapsed : Visibility.Visible;
-        SshTab.Visibility = ssh ? Visibility.Visible : Visibility.Collapsed;
+        SshForwardsFields.Visibility = ssh ? Visibility.Visible : Visibility.Collapsed;
+        SshJumpHintText.Text = Loc.Get(ssh ? "SshJumpHint" : "TunnelHint");
     }
 
     string Snapshot() => string.Join("\u001f", NameBox.Text, HostBox.Text, PortBox.Text, ProtocolBox.SelectedIndex, SshUserBox.Text, SshKeyBox.Text, SshJumpBox.SelectedIndex, SshForwardsBox.Text, TagsBox.Text, MacBox.Text, NotesBox.Text,

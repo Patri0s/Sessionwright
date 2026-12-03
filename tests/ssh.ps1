@@ -3,7 +3,8 @@
     Drives Sessionwright's SSH terminal against a throwaway server on 127.0.0.1 (tests/ssh/server.py) through UI
     Automation: the host key question, signing in with a saved password and with a key file, the shell's title, sending
     and downloading a file with scp, clearing, a connection through another one with forwarded ports, a forward that
-    cannot be opened, and reconnecting by itself after the server went away.
+    cannot be opened, reconnecting by itself after the server went away, a remote desktop through an SSH connection (to a
+    listener of the test's own that stands for the RDP server) and the history the connects left.
     Fails when a step does not show what it should, or the app's log has an error.
 .DESCRIPTION
     Needs Python 3 with network access once (asyncssh is installed into a virtual environment under -OutDir) and
@@ -204,7 +205,9 @@ Add-Type -Path (Join-Path (Split-Path $Exe) 'Sessionwright.dll')
 $secret = [Convert]::ToBase64String([Sessionwright.Store]::Protect('password'))
 $json = { param($s) $s -replace '\\', '\\' }
 $data = Join-Path $run 'data.json'
-$ids = @{ Pass = 'e0000000-0000-0000-0000-000000000001'; Key = 'e0000000-0000-0000-0000-000000000002'; Via = 'e0000000-0000-0000-0000-000000000003'; Busy = 'e0000000-0000-0000-0000-000000000004' }
+$ids = @{ Pass = 'e0000000-0000-0000-0000-000000000001'; Key = 'e0000000-0000-0000-0000-000000000002'; Via = 'e0000000-0000-0000-0000-000000000003'; Busy = 'e0000000-0000-0000-0000-000000000004'
+    Rdp = 'e0000000-0000-0000-0000-000000000005'; Down = 'e0000000-0000-0000-0000-000000000006'; RdpDown = 'e0000000-0000-0000-0000-000000000007' }
+$rdpPort, $downPort = 13389, ($Port + 77) # what stands for the RDP server; an SSH port nothing listens on
 $group = 'a0000000-0000-0000-0000-00000000000a'
 $credential = 'c0000000-0000-0000-0000-000000000009'
 @"
@@ -216,7 +219,10 @@ $credential = 'c0000000-0000-0000-0000-000000000009'
     { "Id": "$($ids.Via)", "Name": "local-via", "Host": "127.0.0.1", "Port": $Port, "Protocol": "Ssh", "ParentId": "$group", "CredentialId": "$credential",
       "SshJumpId": "$($ids.Key)", "SshForwards": "L 15432:127.0.0.1:$Port\nR 18080:127.0.0.1:$Port\nD 11080" },
     { "Id": "$($ids.Busy)", "Name": "local-busy", "Host": "127.0.0.1", "Port": $Port, "Protocol": "Ssh", "ParentId": "$group", "CredentialId": "$credential",
-      "SshForwards": "L 15999:127.0.0.1:$Port" }
+      "SshForwards": "L 15999:127.0.0.1:$Port" },
+    { "Id": "$($ids.Rdp)", "Name": "local-rdp", "Host": "127.0.0.1", "Port": $rdpPort, "ParentId": "$group", "CredentialId": "$credential", "SshJumpId": "$($ids.Pass)" },
+    { "Id": "$($ids.Down)", "Name": "local-down", "Host": "127.0.0.1", "Port": $downPort, "Protocol": "Ssh", "ParentId": "$group", "CredentialId": "$credential" },
+    { "Id": "$($ids.RdpDown)", "Name": "local-rdp-down", "Host": "127.0.0.1", "Port": $rdpPort, "ParentId": "$group", "CredentialId": "$credential", "SshJumpId": "$($ids.Down)" }
   ],
   "Credentials": [ { "Id": "$credential", "Name": "Demo", "User": "demo", "Secret": "$secret" } ],
   "Settings": { "ProbeHosts": false, "Language": "en", "Theme": "Dark", "NewsSeen": "9999-12-31", "QuickConnectKey": "", "TerminalHintSeen": true }
@@ -338,6 +344,47 @@ try {
     Shot $b '6-forward-failed'
     $taken.Stop()
     Close $b
+
+    Write-Host 'A remote desktop through an SSH connection'
+    # A listener stands for the RDP server: what reaches it came through the tunnel (the RDP client's first bytes).
+    $rdpServer = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $rdpPort)
+    $rdpServer.Start()
+    try {
+        $mark = (Server-Log).Count
+        Start-Process $Exe -ArgumentList '--connect', $ids.Rdp | Out-Null
+        $r = Wait-For { Win 'local-rdp —*' } 'the session window'
+        Wait-For { $rdpServer.Pending() } 'the remote desktop to reach its server through the tunnel' 40 | Out-Null
+        $client = $rdpServer.AcceptTcpClient()
+        $stream = $client.GetStream(); $stream.ReadTimeout = 5000
+        $first = $stream.ReadByte()
+        Check ($first -eq 3) "what arrived is the RDP client's (a TPKT header, byte $first)"
+        Check ([bool](Server-Log | Select-Object -Skip $mark | Select-String "forward to 127.0.0.1:$rdpPort")) 'it came through the SSH connection'
+        $tunnel = @(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" | Where-Object { $_.CommandLine -match " -N " -and $_.CommandLine -match ":$rdpPort" })
+        Check ($tunnel.Count -eq 1) "the tunnel's ssh runs ($($tunnel.Count))"
+        Shot $r '7-rdp-through-ssh'
+        # The stand-in server goes away: the session says the connection was lost, and its own Close ends it.
+        $client.Close()
+        $done = Wait-For { Inside $r $CT::Button 'Close' } 'the lost connection''s Close button' 30
+        Invoke $done
+        Wait-For { -not (Win 'local-rdp —*') } 'the session window to close' 15 | Out-Null
+        Start-Sleep -Seconds 1
+        Check (-not (Get-Process -Id $tunnel[0].ProcessId -ErrorAction SilentlyContinue)) 'the tunnel ends with its session'
+    }
+    finally { $rdpServer.Stop() }
+
+    Write-Host 'An SSH connection that does not answer'
+    Start-Process $Exe -ArgumentList '--connect', $ids.RdpDown | Out-Null
+    $d = Wait-For { Win 'local-rdp-down —*' } 'the session window'
+    $why = Wait-For { (Texts $d) -like 'The way through local-down did not open*' } 'the reason in words' 40
+    Check ("$why" -match 'refused|does not answer') "said in words ($why)"
+    Shot $d '8-tunnel-failed'
+    Close $d
+
+    Write-Host 'The history'
+    $history = Get-Content (Join-Path $run 'history.json') -Raw | ConvertFrom-Json
+    Check (@($history | Where-Object { $_.Name -eq 'local-pass' -and $_.Account -eq 'demo' -and $_.End }).Count -ge 1) 'the terminals are in it, with the account and their end'
+    Check (@($history | Where-Object { $_.Name -eq 'local-rdp' -and $_.How -eq 4 }).Count -eq 1) 'the remote desktop that did not sign in is in it as failed'
+    Check (-not ((Get-Content (Join-Path $run 'history.json') -Raw) -match 'password|127\.0\.0\.1')) 'no password and no address in it'
 
     $errors = @(Get-Content (Join-Path $run 'sessionwright.log') | Select-String ' ERR ')
     Check ($errors.Count -eq 0) "no errors in the app's log"

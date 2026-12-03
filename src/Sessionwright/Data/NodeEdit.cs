@@ -114,7 +114,8 @@ public static class NodeEdit
             (c.Host, c.Port, c.Protocol) = (host, port, form.Protocol);
             c.SshUser = form.Protocol == ConnectionProtocol.Ssh && form.SshUser.Trim() is { Length: > 0 } user ? user : null;
             c.SshKeyFile = form.Protocol == ConnectionProtocol.Ssh && form.SshKeyFile.Trim() is { Length: > 0 } key ? key : null;
-            c.SshJumpId = form.Protocol == ConnectionProtocol.Ssh && form.SshJumpId != c.Id ? form.SshJumpId : null;
+            // A terminal's jump host, or the SSH connection a remote desktop is tunnelled through.
+            c.SshJumpId = form.SshJumpId != c.Id ? form.SshJumpId : null;
             var forwards = string.Join("\n", form.SshForwards.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0));
             c.SshForwards = form.Protocol == ConnectionProtocol.Ssh && forwards.Length > 0 ? forwards : null;
             c.Tags = form.Tags.Trim() is { Length: > 0 } tags ? tags : null;

@@ -240,6 +240,21 @@ public sealed partial class RdpSession : ObservableObject, IConnecting
     public (string? User, string? Domain, byte[]? Password) SignIn => (_user, _domain, _password);
     /// <summary>Runs before each connect (starts the Azure VM behind it); false: it does not connect (the hook said why).</summary>
     public Func<RdpSession, CancellationToken, Task<bool>>? Prepare { get; set; }
+    /// <summary>
+    /// The SSH tunnel this connect goes through (see <see cref="SshTunnel"/>), set by <see cref="Prepare"/>; a new one
+    /// ends the one before, and the session's end ends it.
+    /// </summary>
+    internal SshTunnel? Tunnel
+    {
+        get => _tunnel;
+        set
+        {
+            if (_tunnel == value) return;
+            _tunnel?.Dispose();
+            _tunnel = value;
+        }
+    }
+    SshTunnel? _tunnel;
     CancellationTokenSource? _preparing;
     /// <summary>The session (connection bar) wants full screen on/off; the window does the work.</summary>
     public event Action<bool>? FullScreenRequested;
@@ -495,7 +510,8 @@ public sealed partial class RdpSession : ObservableObject, IConnecting
             _logonStarted = DateTime.Now;
             Log.Info($"{Connection.Title}: connecting to {Connection.Address} ({_options.Resolution})");
 
-            c.Server = Connection.Host;
+            // Through a tunnel: its end on this PC.
+            c.Server = Tunnel != null ? "127.0.0.1" : Connection.Host;
             c.UserName = _user ?? "";
             c.Domain = _domain ?? "";
             c.ColorDepth = _options.ColorDepth;
@@ -515,7 +531,7 @@ public sealed partial class RdpSession : ObservableObject, IConnecting
             _requested = (new System.Drawing.Size(Even(size.Width), Even(size.Height)), DesktopScale);
 
             var a = c.AdvancedSettings9;
-            a.RDPPort = Connection.Port;
+            a.RDPPort = Tunnel?.Port ?? Connection.Port;
             if (_password != null) a.ClearTextPassword = Store.Unprotect(_password);
             else ResetPassword(); // a reconnect without one must not send the previous connect's password
             // Scaled whenever the control is not exactly the desktop: a fixed or all-monitors desktop always (fitted to
@@ -754,6 +770,7 @@ public sealed partial class RdpSession : ObservableObject, IConnecting
         _logonTimer.Stop();
         _latency?.Cancel();
         _preparing?.Cancel();
+        Tunnel = null;
         Phase = SessionPhase.Closed;
         Closed?.Invoke(this);
         Host.Child = null;

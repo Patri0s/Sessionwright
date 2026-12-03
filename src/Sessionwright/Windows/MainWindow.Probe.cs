@@ -47,7 +47,8 @@ public partial class MainWindow
             using var gate = new SemaphoreSlim(16);
             await Task.WhenAll((only ?? Store.Data.Connections).ToList().Select(async c =>
             {
-                if (!string.IsNullOrWhiteSpace(Store.Resolve(c).Options.Gateway))
+                // Reached through another server (a gateway, an SSH connection): not from this PC, so it is not asked here.
+                if (!string.IsNullOrWhiteSpace(Store.Resolve(c).Options.Gateway) || c.SshJumpId != null)
                 {
                     c.Online = null;
                     return;

@@ -40,6 +40,7 @@ public partial class SshWindow : FluentWindow, IConnecting
     readonly System.Text.StringBuilder _said = new(); // the end of what ssh printed, to name why it ended
     string? _shellTitle; // what the shell calls itself, while its ssh runs
     readonly HashSet<int> _children = []; // the ssh and scp this window started: only their questions are answered
+    Visit? _visit; // the history's entry of the ssh that runs
 
     readonly System.Windows.Threading.DispatcherTimer _sizeSettled = new() { Interval = TimeSpan.FromMilliseconds(600) };
 
@@ -55,7 +56,7 @@ public partial class SshWindow : FluentWindow, IConnecting
     /// <summary>Who signs in: the credential's account, else the connection's own user for SSH; null = as ssh decides.</summary>
     string? User => App.Store.Resolve(Connection).Credential?.FullUser is { Length: > 0 } account ? account : Connection.SshUser;
     string? KeyFile => Ssh.KeyPath(Connection.SshKeyFile);
-    static string? UserOf(Connection c) => App.Store.Resolve(c).Credential?.FullUser is { Length: > 0 } account ? account : c.SshUser;
+    internal static string? UserOf(Connection c) => App.Store.Resolve(c).Credential?.FullUser is { Length: > 0 } account ? account : c.SshUser;
     /// <summary>The SSH connection this one goes through, when it names one that is still there.</summary>
     Connection? Jump => Connection.SshJumpId is { } id ? App.Store.Data.Connections.FirstOrDefault(c => c.Id == id && c.Protocol == ConnectionProtocol.Ssh) : null;
 
@@ -109,6 +110,7 @@ public partial class SshWindow : FluentWindow, IConnecting
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // left behind: it names a key file, no secret
             _closed.Cancel();
             _console?.Dispose();
+            if (_visit != null) History.Finish(_visit, VisitEnd.Ended);
             ApplicationThemeManager.Changed -= OnThemeChanged;
             _bar?.Close();
             c.PropertyChanged -= OnConnectionChanged;
@@ -513,6 +515,8 @@ public partial class SshWindow : FluentWindow, IConnecting
         Post(new { ended = false });
         lock (_said) _said.Clear();
         _children.Add(console.ProcessId);
+        if (_visit != null) History.Finish(_visit, VisitEnd.Ended); // a reconnect ended the ssh before
+        _visit = History.Begin(Connection, user);
         _connectedAt = StartedAt = DateTime.Now;
         ShowFacts();
         _ = MeasureAsync();
@@ -574,6 +578,12 @@ public partial class SshWindow : FluentWindow, IConnecting
         string said;
         lock (_said) said = _said.ToString();
         var why = Ssh.Explain(said, code);
+        if (_visit != null)
+        {
+            History.Finish(_visit, why switch { SshEnd.Ended => VisitEnd.Ended, SshEnd.Lost => VisitEnd.Disconnected, _ => VisitEnd.Failed },
+                why switch { SshEnd.Ended => null, SshEnd.Failed => Loc.Format("TunnelEndedCode", code), _ => Loc.Get($"SshEnd{why}Title") });
+            _visit = null;
+        }
         _toKeep = null; // it did not last: not kept
         // Refused with the saved password: asked for at the next try, not sent once more.
         if (why == SshEnd.Denied && _passwordGiven) _savedRefused = true;
