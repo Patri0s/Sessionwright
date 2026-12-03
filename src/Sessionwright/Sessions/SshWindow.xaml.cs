@@ -110,6 +110,7 @@ public partial class SshWindow : FluentWindow, IConnecting
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // left behind: it names a key file, no secret
             _closed.Cancel();
             _console?.Dispose();
+            _sftp?.Dispose();
             if (_visit != null) History.Finish(_visit, VisitEnd.Ended);
             ApplicationThemeManager.Changed -= OnThemeChanged;
             _bar?.Close();
@@ -827,6 +828,7 @@ public partial class SshWindow : FluentWindow, IConnecting
         menu.Items.Add(new System.Windows.Controls.Separator());
         Add(Loc.Get("TermSendFiles"), SymbolRegular.ArrowUpload24, ChooseFiles, enabled: _console != null);
         Add(Loc.Get("TermDownload"), SymbolRegular.ArrowDownload24, ChooseDownload, enabled: _console != null);
+        Add(Loc.Get("FilesTitle"), SymbolRegular.FolderOpen24, ToggleFiles);
         menu.Items.Add(new System.Windows.Controls.Separator());
         Add(Loc.Get("TermLarger"), SymbolRegular.ZoomIn24, () => Post(new { cmd = "size", n = 1 }), "Ctrl++");
         Add(Loc.Get("TermSmaller"), SymbolRegular.ZoomOut24, () => Post(new { cmd = "size", n = -1 }), "Ctrl+-");
@@ -878,7 +880,12 @@ public partial class SshWindow : FluentWindow, IConnecting
         var dialog = new Microsoft.Win32.OpenFolderDialog { Title = Loc.Get("TermDownloadTo") };
         if (Directory.Exists(downloads)) dialog.InitialDirectory = downloads;
         if (dialog.ShowDialog(this) != true) return;
-        var folder = dialog.FolderName;
+        Download(path, dialog.FolderName);
+    }
+
+    /// <summary>What is at <paramref name="path"/> on the server into <paramref name="folder"/> here, with scp.</summary>
+    void Download(string path, string folder)
+    {
         // scp replaces what is there without a word: asked first.
         var name = path.TrimEnd('/', '\\').Split('/', '\\')[^1];
         if (name.Length > 0 && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && (File.Exists(Path.Combine(folder, name)) || Directory.Exists(Path.Combine(folder, name)))
@@ -893,10 +900,11 @@ public partial class SshWindow : FluentWindow, IConnecting
     /// Copies files and folders to the account's home folder on the server with scp.exe, which signs in as ssh does
     /// (the same keys, the saved password through this window). Said when done, and when not, with scp's own words.
     /// </summary>
-    Task SendFilesAsync(IReadOnlyList<string> files) => files.Count == 0 ? Task.CompletedTask
-        : CopyAsync((jump, config) => Ssh.ScpArguments(Connection.Host, Connection.Port, User, files, KeyFile, jump, config), $"copying {files.Count} item(s) to the server",
-            Loc.Format("ScpSendingTitle", files.Count, Connection.Title), Loc.Format("ScpDoneTitle", files.Count, Connection.Title), Loc.Get("ScpDone"),
-            Loc.Format("ScpFailedTitle", Connection.Title));
+    /// <remarks>Into <paramref name="folder"/> there instead, when given (the file panel's).</remarks>
+    Task SendFilesAsync(IReadOnlyList<string> files, string? folder = null) => files.Count == 0 ? Task.CompletedTask
+        : CopyAsync((jump, config) => Ssh.ScpArguments(Connection.Host, Connection.Port, User, files, KeyFile, jump, config, folder), $"copying {files.Count} item(s) to the server",
+            Loc.Format("ScpSendingTitle", files.Count, Connection.Title), Loc.Format("ScpDoneTitle", files.Count, Connection.Title),
+            folder != null ? Loc.Format("ScpDoneIn", folder) : Loc.Get("ScpDone"), Loc.Format("ScpFailedTitle", Connection.Title));
 
     /// <summary>One run of scp, either way: its arguments from <paramref name="build"/> (given where to go through), its meter in the panel, its end said.</summary>
     async Task CopyAsync(Func<string?, string?, List<string>?> build, string what, string title, string doneTitle, string doneText, string failedTitle)
@@ -1096,8 +1104,9 @@ static class Ssh
     /// server: "-P port -r -- file… [user@]host:". Null when the host is no host name or address.
     /// </summary>
     internal static List<string>? ScpArguments(string host, int port, string? user, IReadOnlyList<string> files, string? keyFile = null, string? jump = null,
-        string? config = null) =>
-        ScpServer(host, port, user) is { } server ? [.. ScpOptions(port, keyFile, jump, config), "-r", "--", .. files, server] : null;
+        string? config = null, string? folder = null) =>
+        ScpServer(host, port, user) is { } server && (folder == null || !folder.Any(char.IsControl))
+            ? [.. ScpOptions(port, keyFile, jump, config), "-r", "--", .. files, server + (folder == null ? "" : folder.TrimEnd('/') + "/")] : null;
 
     /// <summary>The same for the way back: what is at <paramref name="path"/> on the server (a folder too) into <paramref name="folder"/> here.</summary>
     internal static List<string>? ScpDownloadArguments(string host, int port, string? user, string path, string folder, string? keyFile = null, string? jump = null,

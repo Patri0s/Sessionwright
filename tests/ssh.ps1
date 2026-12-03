@@ -2,7 +2,7 @@
 .SYNOPSIS
     Drives Sessionwright's SSH terminal against a throwaway server on 127.0.0.1 (tests/ssh/server.py) through UI
     Automation: the host key question, signing in with a saved password and with a key file, the shell's title, sending
-    and downloading a file with scp, clearing, a connection through another one with forwarded ports, a forward that
+    and downloading a file with scp, the file panel (SFTP), clearing, a connection through another one with forwarded ports, a forward that
     cannot be opened, reconnecting by itself after the server went away, a remote desktop through an SSH connection (to a
     listener of the test's own that stands for the RDP server) and the history the connects left.
     Fails when a step does not show what it should, or the app's log has an error.
@@ -30,6 +30,8 @@ using System; using System.Runtime.InteropServices;
 public static class SshTestNative {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
 }
 '@
 $Ae = [System.Windows.Automation.AutomationElement]
@@ -82,6 +84,12 @@ function Shot($Window, [string] $Name) {
 }
 
 function Invoke($Element) { $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+# A click (or two) with the mouse in the middle of an element: it also brings its window in front, so keys reach it.
+function Click-On($Element, [int] $Times = 1) {
+    $r = $Element.Current.BoundingRectangle
+    [void][SshTestNative]::SetCursorPos([int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2))
+    foreach ($i in 1..$Times) { [SshTestNative]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [SshTestNative]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60 }
+}
 function Close($Window) { $Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Seconds 1 }
 function Check([bool] $Condition, [string] $What) { if (-not $Condition) { throw "Failed: $What" }; Write-Host "  ok  $What" }
 
@@ -275,6 +283,37 @@ try {
     Check ("$done" -match '^Downloaded from') 'the download is said to be done'
     $got = Join-Path $downloads 'report.bin'
     Check ((Test-Path $got) -and (Get-Item $got).Length -eq 2MB) 'the file is here, whole'
+
+    Write-Host 'The server''s files beside the terminal'
+    New-Item -ItemType Directory (Join-Path $srv 'home\panel dir') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $srv 'home\panel dir\inner.txt'), 'inside')
+    $sftps = { @(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" | Where-Object { $_.CommandLine -match ' -s ' -and $_.CommandLine -match 'sftp$' }) }
+    Invoke (Inside $w $CT::Button 'Files on the server')
+    $list = Wait-For { Inside $w $CT::List 'Files on the server' } 'the file panel'
+    Wait-For { Inside $list $CT::ListItem 'report.bin' } 'the home folder in the panel' 30 | Out-Null
+    Check ([bool](Inside $list $CT::ListItem 'panel dir') -and [bool](Inside $list $CT::ListItem 'upload test.bin')) 'the home folder is listed, its folder and its files'
+    Check (-not (AnyOf $CT::Text 'Password of*')) 'the saved password signs it in'
+    Check ((& $sftps).Count -eq 1) 'one ssh serves it'
+    $pathBox = Inside $w $CT::Edit 'Folder on the server'
+    Click-On (Inside $list $CT::ListItem 'panel dir') 2
+    Wait-For { Inside $list $CT::ListItem 'inner.txt' } 'the folder opened' 20 | Out-Null
+    Check ($pathBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -like '*/panel dir') 'a double-click opens a folder, its path above'
+    $small = Join-Path $run 'panel up.txt'; Set-Content $small 'sent from the panel'
+    Invoke (Inside $w $CT::Button 'Send files to this folder*')
+    Answer-FileDialog $w 'Send files to this folder*' '1148' $small
+    Wait-For { Inside $list $CT::ListItem 'panel up.txt' } 'the sent file in the panel' 40 | Out-Null
+    Check ((Get-Content (Join-Path $srv 'home\panel dir\panel up.txt') -Raw) -match 'sent from the panel') 'a file sent from the panel is in the folder it shows'
+    Shot $w '9-files'
+    Invoke (Inside $w $CT::Button 'Up one folder')
+    Wait-For { Inside $list $CT::ListItem 'report.bin' } 'the folder above' 20 | Out-Null
+    Click-On $pathBox; Start-Sleep -Milliseconds 300
+    $pathBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('/no such folder'); Start-Sleep -Milliseconds 300
+    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    $why = Wait-For { Inside $w $CT::Text 'There is no such folder or file.' } 'the reason in words' 20
+    Check ([bool]$why -and [bool](Inside $list $CT::ListItem 'report.bin')) 'a folder that is not there is said so, the one shown stays'
+    Invoke (Inside $w $CT::Button 'Files on the server')
+    Start-Sleep -Seconds 1
+    Check ((& $sftps).Count -eq 0) 'its ssh ends with the panel'
 
     Write-Host 'Clearing, and the text''s size after it'
     foreach ($n in 1..3) { Type-Line $w "marker$n" }

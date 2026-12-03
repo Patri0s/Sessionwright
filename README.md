@@ -135,6 +135,7 @@ A connection can be an SSH one. It opens a terminal in a window of its own, with
 - A server not seen before is asked about with its fingerprint; a changed key is refused and said in words. The keys stay in OpenSSH's `known_hosts`.
 - *Connect through* another SSH connection (a jump host, with its user, key file and saved password) and forward ports while connected: `L 5433:db.internal:5432`, `R 8080:localhost:3000`, `D 1080`.
 - Files and folders dropped on the terminal are copied to your home folder on the server, with their progress; *Download from the server* brings one back.
+- *Files on the server* opens a panel beside the terminal with the server's folders (over SFTP, signed in once while it is open): a double-click opens a folder or brings a file to Downloads, files dropped on the panel go to the folder it shows, and its menu downloads elsewhere or copies a path. Dragging a file out of the panel to Explorer is not there yet.
 - <kbd>Ctrl</kbd>+<kbd>C</kbd> copies a selection (and interrupts without one), <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes and asks before pasting several lines, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> searches, <kbd>Ctrl</kbd> with the wheel sets the text size.
 - The window's title follows the shell's own; a terminal that printed something in the background gets a dot; why a session ended is said in words, and a lost connection is tried again by itself.
 - Full screen with the same bar as a remote desktop session, the small always-on-top view, the buttons under the taskbar thumbnail, and a page of its own in Settings.
