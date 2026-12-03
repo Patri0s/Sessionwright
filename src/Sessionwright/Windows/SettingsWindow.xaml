@@ -197,6 +197,8 @@
                         <TextBlock Text="{l:L Behavior}" Style="{StaticResource CardTitle}" />
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
+                                <CheckBox x:Name="TermWindowsKeysBox" Content="{l:L TermWindowsKeys}" />
+                                <TextBlock Text="{l:L TermWindowsKeysHint}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="28,2,0,8" />
                                 <CheckBox x:Name="TermPasteAskBox" Content="{l:L TermPasteAsk}" />
                                 <CheckBox x:Name="TermCloseBox" Content="{l:L TermCloseOnExit}" Margin="0,8,0,0" />
                                 <CheckBox x:Name="TermRetryBox" Content="{l:L TermAutoReconnect}" Margin="0,8,0,0" />

@@ -103,7 +103,12 @@ document.fonts.load(DefaultSize + 'px "Sessionwright Nerd"').then(faces => {
 }).catch(() => send({ t: 'nerd', n: 0 }));
 const statusBox = document.getElementById('status');
 // Nothing typed reaches ssh while the stage covers the terminal: the keys would go where nobody sees them.
-term.onData(data => { if (!statusBox.classList.contains('on')) send({ t: 'in', d: data }); });
+term.onData(data => {
+  if (statusBox.classList.contains('on')) return;
+  noteStart();
+  send({ t: 'in', d: data });
+  if (/[\r\x03\x04]/.test(data)) typed = null; // run, interrupted, or ended: the next prompt starts anew
+});
 term.onResize(size => send({ t: 'size', c: size.cols, r: size.rows }));
 // What the shell calls itself (user@host: folder): Sessionwright shows it in the window's title.
 term.onTitleChange(title => send({ t: 'title', d: title }));
@@ -211,9 +216,146 @@ document.addEventListener('wheel', e => {
   setSize(term.options.fontSize + (e.deltaY < 0 ? 1 : -1), true);
 }, { passive: false, capture: true });
 
+// ---------- What is typed, edited as in Windows: Ctrl+A, Shift with the arrows, Home and End, Ctrl+Backspace, Esc ----------
+// The shell does not say where its prompt ends: what is typed starts where the cursor was when typing began after the
+// last Enter. The prompt's text before it finds that line again when the shell prints it anew (Tab's list, Ctrl+L).
+// Only arrows and Backspace go to the shell, which every shell knows; words with Alt+B / F / D / Backspace (readline's,
+// zsh's). Not in a full-screen program (vim, mc, tmux): its keys are its own. Off in Settings, the keys are the shell's.
+let windowsKeys = true;
+let typed = null; // {x, y, prompt}: where what is typed starts, y in the whole buffer
+let held = null;  // {x, y}: the fixed end of a selection made with the keys; the cursor is its other end
+let drawn = '', drawing = false; // the selection drawn here (its text), and while it is: another one is the mouse's
+const normalScreen = () => term.buffer.active.type === 'normal';
+const cursorAt = () => { const b = term.buffer.active; return { x: b.cursorX, y: b.baseY + b.cursorY }; };
+const offset = p => p.y * term.cols + p.x;
+const chars = s => [...s].length;
+function noteStart() {
+  if (typed || !normalScreen()) return;
+  const c = cursorAt(), line = term.buffer.active.getLine(c.y);
+  typed = { x: c.x, y: c.y, prompt: line ? line.translateToString(false, 0, c.x) : '' };
+}
+// The cell after the last one with text in a row.
+function lineEnd(line) {
+  for (let x = line.length - 1; x >= 0; x--) {
+    const cell = line.getCell(x);
+    if (cell && cell.getChars().trim()) return x + Math.max(1, cell.getWidth());
+  }
+  return 0;
+}
+// Where what is typed starts and ends now; null when that cannot be told.
+function input() {
+  if (!typed || !normalScreen()) return null;
+  const b = term.buffer.active, c = cursorAt();
+  const prompted = y => { const line = b.getLine(y); return !!line && line.translateToString(false, 0, typed.x) === typed.prompt; };
+  let same = typed.y <= c.y && prompted(typed.y);
+  for (let y = typed.y + 1; same && y <= c.y; y++) same = !!b.getLine(y) && b.getLine(y).isWrapped;
+  if (!same) {
+    // Printed anew: the line the cursor is in, from its first row, when it starts with the same prompt.
+    let y = c.y;
+    while (y > 0 && b.getLine(y) && b.getLine(y).isWrapped) y--;
+    if (!prompted(y)) return null;
+    typed.y = y;
+  }
+  let last = typed.y;
+  while (b.getLine(last + 1) && b.getLine(last + 1).isWrapped) last++;
+  let end = { x: Math.max(last === typed.y ? typed.x : 0, lineEnd(b.getLine(last))), y: last };
+  if (offset(c) > offset(end)) end = c; // spaces typed at the end
+  return { start: { x: typed.x, y: typed.y }, end };
+}
+function textBetween(a, b) {
+  const buffer = term.buffer.active;
+  let text = '';
+  for (let y = a.y; y <= b.y; y++) {
+    const line = buffer.getLine(y);
+    if (line) text += line.translateToString(false, y === a.y ? a.x : 0, y === b.y ? b.x : term.cols);
+  }
+  return text;
+}
+function showHeld() {
+  const c = cursorAt(), [p, q] = offset(held) <= offset(c) ? [held, c] : [c, held];
+  drawing = true;
+  if (offset(q) > offset(p)) term.select(p.x, p.y, offset(q) - offset(p)); else term.clearSelection();
+  drawing = false;
+  drawn = term.getSelection();
+}
+function dropHeld() {
+  held = null;
+  term.clearSelection();
+}
+// Told while it is drawn, and again a moment later: one that is not the drawn one is the mouse's.
+term.onSelectionChange(() => { if (held && !drawing && term.getSelection() !== drawn) held = null; });
+// A letter with Ctrl: by where it is on the keyboard (any layout), else by what it is (keys sent by a program have no place).
+const letter = (e, l) => e.code === 'Key' + l || (!e.code && e.key.toUpperCase() === l);
+term.onCursorMove(() => { if (held) showHeld(); });
+term.buffer.onBufferChange(() => { typed = null; held = null; });
+const typeIn = data => { if (!statusBox.classList.contains('on')) send({ t: 'in', d: data }); };
+// What takes the selected text away: to its end, then as many Backspaces as it has characters.
+function removeHeld() {
+  const c = cursorAt(), [p, q] = offset(held) <= offset(c) ? [held, c] : [c, held];
+  const data = '\x1b[C'.repeat(offset(c) < offset(q) ? chars(textBetween(c, q)) : 0) + '\x7f'.repeat(chars(textBetween(p, q)));
+  dropHeld();
+  return data;
+}
+// A key edited here: false when it was, undefined when it is left to the rest (and to the shell).
+function editKey(e) {
+  if (!windowsKeys || !normalScreen() || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return undefined;
+  const ctrl = e.ctrlKey && !e.altKey, shift = e.shiftKey;
+  const selecting = shift && !e.altKey && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key);
+  if (held && !selecting) {
+    const any = offset(held) !== offset(cursorAt());
+    if (any && !ctrl && (e.key === 'Backspace' || e.key === 'Delete')) { typeIn(removeHeld()); return false; }
+    if (any && ctrl && !shift && letter(e, 'X')) {
+      const text = term.getSelection();
+      const data = removeHeld();
+      send({ t: 'copy', d: text });
+      note(copiedWord);
+      typeIn(data);
+      return false;
+    }
+    if (any && ctrl && !shift && letter(e, 'V')) { typeIn(removeHeld()); e.preventDefault(); send({ t: 'paste' }); return false; }
+    if (ctrl && !shift && letter(e, 'C')) return undefined; // copied, as any selection is
+    // A character typed over it takes its place (AltGr is Ctrl+Alt: its letters too).
+    if (any && e.key.length === 1 && !(e.ctrlKey && !e.altKey) && !e.metaKey) { typeIn(removeHeld()); return undefined; }
+    dropHeld();
+  }
+  const r = input();
+  if (ctrl && !shift && letter(e, 'A')) {
+    if (!r || offset(r.end) <= offset(r.start)) return undefined; // nothing typed: the shell's own Ctrl+A
+    const c = cursorAt();
+    if (findBox.classList.contains('on')) closeFind(); // the search selects what it found again at every change of the text
+    held = r.start;
+    typeIn('\x1b[C'.repeat(chars(textBetween(c, r.end)))); // the cursor to the end: the selection follows it there
+    showHeld();
+    return false;
+  }
+  if (selecting && r) {
+    if (findBox.classList.contains('on')) closeFind();
+    noteStart();
+    if (!held) held = cursorAt();
+    const c = cursorAt();
+    const keys = ctrl && e.key === 'ArrowLeft' ? '\x1bb' : ctrl && e.key === 'ArrowRight' ? '\x1bf'
+      : e.key === 'ArrowLeft' ? '\x1b[D' : e.key === 'ArrowRight' ? '\x1b[C'
+      : e.key === 'Home' ? '\x1b[D'.repeat(chars(textBetween(r.start, c))) : '\x1b[C'.repeat(chars(textBetween(c, r.end)));
+    typeIn(keys);
+    return false;
+  }
+  if (!e.ctrlKey && !e.altKey && !shift && e.key === 'Escape' && r && offset(r.end) > offset(r.start)) {
+    // All of what is typed goes, as in PowerShell: Esc alone is still the shell's when nothing is.
+    typeIn('\x1b[C'.repeat(chars(textBetween(cursorAt(), r.end))) + '\x7f'.repeat(chars(textBetween(r.start, r.end))));
+    return false;
+  }
+  if (ctrl && !shift) {
+    const word = { Backspace: '\x1b\x7f', Delete: '\x1bd', ArrowLeft: '\x1bb', ArrowRight: '\x1bf' }[e.key];
+    if (word) { noteStart(); typeIn(word); return false; }
+  }
+  return undefined;
+}
+
 term.attachCustomKeyEventHandler(e => {
   if (e.type !== 'keydown') return true;
   if (e.code === 'F11') { send({ t: 'fullscreen' }); return false; }
+  const edited = editKey(e);
+  if (edited !== undefined) { e.preventDefault(); return edited; }
   // As in a remote desktop session: Ctrl+Alt+Left / Right go to the session before or after, Ctrl+Alt+Down shows all.
   if (e.ctrlKey && e.altKey && !e.shiftKey) {
     if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { send({ t: 'switch', n: e.code === 'ArrowLeft' ? -1 : 1 }); return false; }
@@ -225,15 +367,15 @@ term.attachCustomKeyEventHandler(e => {
     if (e.code === 'Digit0' || e.code === 'Numpad0') { setSize(DefaultSize, true); return false; }
     // As in Windows Terminal: Ctrl+C copies what is selected, and only without a selection is the terminal's own
     // (interrupt); Ctrl+V pastes (its old meaning, "the next key as it is", few use; Ctrl+Q does the same in vim).
-    if (e.code === 'KeyC' && term.hasSelection()) { copy(); return false; }
-    if (e.code === 'KeyV') { e.preventDefault(); send({ t: 'paste' }); return false; }
+    if (letter(e, 'C') && term.hasSelection()) { copy(); return false; }
+    if (letter(e, 'V')) { e.preventDefault(); send({ t: 'paste' }); return false; }
   }
   // With Shift too, as terminals on Linux have it.
   if (e.ctrlKey && e.shiftKey && !e.altKey) {
     if (e.code === 'KeyC') { copy(); return false; }
     if (e.code === 'KeyV') { send({ t: 'paste' }); return false; }
     if (e.code === 'KeyF') { e.preventDefault(); openFind(); return false; }
-    // Ctrl+A alone is the shell's (the start of the line; screen's own key): with Shift, as in Windows Terminal.
+    // Ctrl+A alone selects what is typed (above), or is the shell's: with Shift, everything, as in Windows Terminal.
     if (e.code === 'KeyA') { e.preventDefault(); selectAll(); return false; }
   }
   return true;
@@ -310,6 +452,7 @@ chrome.webview.addEventListener('message', e => {
     if (m.fontSize) setSize(m.fontSize, false);
     if (m.cursorStyle) term.options.cursorStyle = m.cursorStyle;
     term.options.cursorBlink = m.cursorBlink !== false;
+    if (m.windowsKeys !== undefined) windowsKeys = m.windowsKeys;
   }
   else if (m.cmd === 'copy') copy();
   else if (m.cmd === 'find') openFind();

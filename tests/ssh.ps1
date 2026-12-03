@@ -32,6 +32,15 @@ public static class SshTestNative {
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+    // Shift with an arrow as a keyboard sends it: SendKeys sends the numpad's, and Windows lets go of Shift for those.
+    public static void ShiftWith(byte vk) {
+        keybd_event(0x10, (byte)MapVirtualKey(0x10, 0), 0, UIntPtr.Zero);
+        keybd_event(vk, (byte)MapVirtualKey(vk, 0), 1, UIntPtr.Zero);
+        keybd_event(vk, (byte)MapVirtualKey(vk, 0), 3, UIntPtr.Zero);
+        keybd_event(0x10, (byte)MapVirtualKey(0x10, 0), 2, UIntPtr.Zero);
+    }
 }
 '@
 $Ae = [System.Windows.Automation.AutomationElement]
@@ -108,6 +117,12 @@ function Type-Line($Terminal, [string] $Line) {
 }
 
 # How often the terminal holds a text, by its own search (the count next to the box).
+# The server's answers in the terminal, each a whole line (its text through select all and copy; the clipboard is put back at the end).
+function Said($Terminal) {
+    Invoke (Menu $Terminal 'Select all'); Start-Sleep -Milliseconds 500
+    Invoke (Menu $Terminal 'Copy'); Start-Sleep -Milliseconds 700
+    @([Windows.Forms.Clipboard]::GetText() -split "`n" | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ -like 'you said: *' })
+}
 function Count-In($Terminal, [string] $What) {
     Invoke (Menu $Terminal 'Find'); Start-Sleep -Milliseconds 800
     $box = Wait-For { Inside $Terminal $CT::Edit 'Find' } 'the search box' 8
@@ -330,6 +345,30 @@ try {
     Type-Line $w 'after'
     Check ((Count-In $w 'you said: after') -ge 1) 'the terminal goes on working'
     Shot $w '3-cleared'
+
+    Write-Host 'Editing what is typed, as in Windows'
+    # Real keys: a click in the terminal brings its window in front, where they go.
+    Click-On $w; Start-Sleep -Milliseconds 500
+    $keys = { param($k)
+        switch ($k) { '+{LEFT}' { [SshTestNative]::ShiftWith(0x25) } '+{HOME}' { [SshTestNative]::ShiftWith(0x24) } default { [Windows.Forms.SendKeys]::SendWait($k) } }
+        Start-Sleep -Milliseconds 500 }
+    foreach ($k in 'wrong words', '^a', '{BACKSPACE}', 'kept', '{ENTER}') { & $keys $k }
+    Check ((Said $w) -contains 'you said: kept') 'Ctrl+A selects what was typed, Backspace takes it away'
+    Click-On $w; Start-Sleep -Milliseconds 500
+    foreach ($k in 'abc def', '+{LEFT}', '+{LEFT}', '+{LEFT}', 'Z', '{ENTER}') { & $keys $k }
+    Check ((Said $w) -contains 'you said: abc Z') 'Shift with the arrows selects, a letter typed replaces it'
+    Click-On $w; Start-Sleep -Milliseconds 500
+    foreach ($k in 'left right', '+{HOME}', 'new', '{ENTER}') { & $keys $k }
+    Check ((Said $w) -contains 'you said: new') 'Shift+Home selects to the start'
+    Click-On $w; Start-Sleep -Milliseconds 500
+    foreach ($k in 'one two', '{ESC}', 'three', '{ENTER}') { & $keys $k }
+    Check ((Said $w) -contains 'you said: three') 'Esc clears the line'
+    Click-On $w; Start-Sleep -Milliseconds 500
+    foreach ($k in 'cut me', '^a', '^x') { & $keys $k }
+    $cut = [Windows.Forms.Clipboard]::GetText(); Check ($cut -eq 'cut me') "Ctrl+X cuts what is selected ($cut)"
+    foreach ($k in 'pasted ', '^v', '{ENTER}') { & $keys $k }
+    Check ((Said $w) -contains 'you said: pasted cut me') 'what was cut is gone from the line, and pastes back'
+    Shot $w '10-editing'
 
     Write-Host 'Connecting again by itself after the server went away'
     $wait = 23 - [int]((Get-Date) - $script:app.StartTime).TotalSeconds

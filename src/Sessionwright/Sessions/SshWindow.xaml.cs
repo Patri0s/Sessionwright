@@ -263,6 +263,7 @@ public partial class SshWindow : FluentWindow, IConnecting
             fontSize = App.Store.Data.Settings.TerminalFontSize ?? 14,
             cursorStyle = App.Store.Data.Settings.TerminalCursor is "block" or "underline" ? App.Store.Data.Settings.TerminalCursor : "bar",
             cursorBlink = !App.Store.Data.Settings.TerminalCursorSteady,
+            windowsKeys = !App.Store.Data.Settings.TerminalShellKeys,
         });
     }
 
