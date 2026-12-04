@@ -125,7 +125,7 @@ static class Uninstall
         var folder = Path.GetDirectoryName(dataPath)!;
         var data = Path.GetFileName(dataPath);
         foreach (var file in Directory.EnumerateFiles(folder, data + "*").Concat(Directory.EnumerateFiles(folder, "sessionwright*.log"))
-                     .Concat(Directory.EnumerateFiles(folder, "history.json")).ToList())
+                     .Concat(Directory.EnumerateFiles(folder, "history.json*")).ToList())
             TryDelete(file);
         // The copies of shared lists kept for starting without the network.
         var shared = Path.Combine(folder, "shared");

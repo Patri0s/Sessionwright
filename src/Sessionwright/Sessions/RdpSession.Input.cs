@@ -177,11 +177,12 @@ public sealed partial class RdpSession
     /// suggested at every letter. So the text starts with a space: nothing in the history starts with one, Run suggests
     /// nothing (seen on a dev machine: no list, no completion), and it runs the command without the space. A completion
     /// left selected after the text all the same is dropped with Delete, else Enter would run that instead. False when
-    /// a key was refused or the keyboard layout cannot type a character.
+    /// a key was refused or the keyboard layout cannot type a character. Start's search gets the text as it is: the
+    /// space was seen to work in Run only.
     /// </summary>
     async Task<bool> TypeIntoRunAsync(string text)
     {
-        text = " " + text;
+        if (!_startOpened) text = " " + text;
         if (RemoteInput.Text(text) is null) return false;
         foreach (var ch in text)
         {

@@ -111,7 +111,8 @@ term.onData(data => {
 });
 term.onResize(size => send({ t: 'size', c: size.cols, r: size.rows }));
 // What the shell calls itself (user@host: folder): Sessionwright shows it in the window's title.
-term.onTitleChange(title => send({ t: 'title', d: title }));
+let shellTitle = '';
+term.onTitleChange(title => { shellTitle = title; send({ t: 'title', d: title }); });
 // A full-screen program switched to its own screen, or left it: clearing the terminal means nothing meanwhile.
 term.buffer.onBufferChange(buffer => send({ t: 'alt', v: buffer.type === 'alternate' }));
 // The size follows the window once it has settled, not through every step of a drag or of going full screen: ssh's
@@ -223,17 +224,23 @@ document.addEventListener('wheel', e => {
 // inputrc, zsh, fish and PowerShell know those), Ctrl+Backspace as Ctrl+W. Esc stays the shell's (vi mode).
 // Not in a full-screen program (vim, mc, tmux): its keys are its own. Off in Settings, the keys are the shell's.
 let windowsKeys = true;
-let typed = null; // {x, y, prompt}: where what is typed starts, y in the whole buffer
+let typed = null; // {x, y, prompt}: where what is typed starts, y in the whole buffer; false: lost until the next Enter
 let held = null;  // {x, y}: the fixed end of a selection made with the keys; the cursor is its other end
 let drawn = '', drawing = false; // the selection drawn here (its text), and while it is: another one is the mouse's
 const normalScreen = () => term.buffer.active.type === 'normal';
 const cursorAt = () => { const b = term.buffer.active; return { x: b.cursorX, y: b.baseY + b.cursorY }; };
 const offset = p => p.y * term.cols + p.x;
 const chars = s => [...s].length;
-// Noted again when the one noted is no longer found: typed while a command still printed, or the terminal's own
-// answers (where the cursor is) before the prompt. No prompt before it: nothing to find the line by, not noted.
+// No prompt before it (the terminal's own answers before the prompt, typing at a line's start): nothing to find the
+// line by, not noted. One no longer found (typed while a command printed, a prompt that drew itself anew with other
+// text) is not noted again where the cursor is, which may be within what is typed: unknown until the next Enter, and
+// the keys are the shell's meanwhile.
 function noteStart() {
-  if (!normalScreen() || (typed && input())) return;
+  if (typed === false || !normalScreen()) return;
+  if (typed) {
+    if (!input()) typed = false;
+    return;
+  }
   const c = cursorAt(), line = term.buffer.active.getLine(c.y);
   const prompt = line ? line.translateToString(false, 0, c.x) : '';
   typed = prompt.trim() ? { x: c.x, y: c.y, prompt } : null;
@@ -344,8 +351,9 @@ function editKey(e) {
     typeIn(keys);
     return false;
   }
-  // The word before: Ctrl+W, which bash, zsh, fish and PowerShell's Emacs mode know (xterm's ^H is one character).
-  if (ctrl && !shift && e.key === 'Backspace') { noteStart(); typeIn('\x17'); return false; }
+  // The word before: Ctrl+W, which bash, zsh and fish know (xterm's ^H is one character there). PowerShell's own
+  // (Windows mode) is ^H, which Windows' console reads as Ctrl+Backspace: by the title it gives itself.
+  if (ctrl && !shift && e.key === 'Backspace') { noteStart(); typeIn(/pwsh|powershell/i.test(shellTitle) ? '\x08' : '\x17'); return false; }
   return undefined;
 }
 
