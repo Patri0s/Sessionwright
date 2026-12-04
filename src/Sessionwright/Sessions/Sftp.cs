@@ -61,6 +61,11 @@ sealed class Sftp : IDisposable
             }
             return sftp;
         }
+        catch (SftpException)
+        {
+            sftp.Dispose(); // signed in, but no SFTP there: its ssh is not left running
+            throw;
+        }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or EndOfStreamException)
         {
             // ssh ended before the server answered: its own words say why (refused, no such host, a password declined).

@@ -53,9 +53,8 @@ public sealed partial class RdpSession
         // rather than a sign-out that does nothing.
         var command = _startOpened ? "logoff" : "shutdown /l /f";
         // For looking into what gets typed without signing anybody out: SESSIONWRIGHT_DRYRUN=1 types the command and
-        // leaves out the Enter; any other value is entered in the command's place ("notepad").
-        var dry = Environment.GetEnvironmentVariable("SESSIONWRIGHT_DRYRUN") is { Length: > 0 } value ? value : null;
-        if (dry is not (null or "1")) command = dry;
+        // leaves out the Enter. Never another command in its place: a variable must not run anything in a session.
+        var dry = Environment.GetEnvironmentVariable("SESSIONWRIGHT_DRYRUN") == "1";
         Log.Info($"{Connection.Title}: typing {(_startOpened ? "logoff into Start's search" : "the forced sign-out into Run")}");
         if (!await TypeIntoRunAsync(command)) return await GiveUpAsync("the command could not be typed");
         // Run executes the command on Enter at once; Start search only once its results are in, which took over 1.5 s on a
@@ -66,15 +65,7 @@ public sealed partial class RdpSession
         if (_disposed || Phase != SessionPhase.Ready) return false;
         SaveProbe("typed");
         // For looking into what gets typed without signing anybody out: everything but the Enter.
-        if (dry == "1") return await GiveUpAsync("a dry run: typed, not entered");
-        if (dry != null)
-        {
-            await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Enter));
-            await Task.Delay(3000);
-            SaveProbe("entered");
-            Log.Warn($"{Connection.Title}: the typed sign-out stopped: a dry run: another command entered");
-            return false;
-        }
+        if (dry) return await GiveUpAsync("a dry run: typed, not entered");
         _intent = Intent.SignOut; // only now: a disconnect before the command was sent is no sign-out
         if (!await SendKeysSureAsync(RemoteInput.Chord(RemoteInput.Enter)))
         {

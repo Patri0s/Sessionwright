@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -58,7 +58,9 @@ public partial class SshWindow : FluentWindow, IConnecting
     string? KeyFile => Ssh.KeyPath(Connection.SshKeyFile);
     internal static string? UserOf(Connection c) => App.Store.Resolve(c).Credential?.FullUser is { Length: > 0 } account ? account : c.SshUser;
     /// <summary>The SSH connection this one goes through, when it names one that is still there.</summary>
-    Connection? Jump => Connection.SshJumpId is { } id ? App.Store.Data.Connections.FirstOrDefault(c => c.Id == id && c.Protocol == ConnectionProtocol.Ssh) : null;
+    Connection? Jump => JumpOf(Connection);
+    internal static Connection? JumpOf(Connection c) =>
+        c.SshJumpId is { } id ? App.Store.Data.Connections.FirstOrDefault(o => o.Id == id && o.Protocol == ConnectionProtocol.Ssh) : null;
 
     /// <summary>Where to go through, as ssh's -J takes it (null = directly); false when the connection named is gone or cannot be given to ssh.</summary>
     /// <remarks>
@@ -68,21 +70,29 @@ public partial class SshWindow : FluentWindow, IConnecting
     /// </remarks>
     bool TryJump(out string? jump, out string? config)
     {
+        var ok = TryJumpOf(Connection, _pipe, out jump, out config);
+        _configFile ??= config;
+        return ok;
+    }
+
+    /// <summary>The same for any SSH connection <paramref name="c"/>; the config file is named by <paramref name="name"/>, and its caller deletes it.</summary>
+    internal static bool TryJumpOf(Connection c, string name, out string? jump, out string? config)
+    {
         (jump, config) = (null, null);
-        if (Connection.SshJumpId == null) return true;
-        if (Jump is not { } via || (jump = Ssh.JumpArgument(via.Host, via.Port, UserOf(via))) == null) return false;
+        if (c.SshJumpId == null) return true;
+        if (JumpOf(c) is not { } via || (jump = Ssh.JumpArgument(via.Host, via.Port, UserOf(via))) == null) return false;
         if (Ssh.KeyPath(via.SshKeyFile) is not { } key) return true;
         try
         {
             var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sessionwright", "ssh");
             Directory.CreateDirectory(folder);
-            var file = Path.Combine(folder, _pipe + ".config");
+            var file = Path.Combine(folder, name + ".config");
             File.WriteAllText(file, Ssh.JumpConfig(via.Host, UserOf(via), key, Ssh.OwnConfigs()));
-            config = _configFile = file;
+            config = file;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Log.Warn($"{Connection.Title}: the key of the connection gone through could not be handed to ssh ({ex.Message}); the keys ssh finds itself are tried");
+            Log.Warn($"{c.Title}: the key of the connection gone through could not be handed to ssh ({ex.Message}); the keys ssh finds itself are tried");
         }
         return true;
     }
@@ -337,7 +347,7 @@ public partial class SshWindow : FluentWindow, IConnecting
                 _hasSelection = root.GetProperty("v").GetBoolean();
                 break;
             case "paste":
-                Paste();
+                Paste(root.TryGetProperty("before", out var before) ? before.GetString() : null);
                 break;
             case "title":
                 _shellTitle = _console != null ? Ssh.ShellTitle(Text()) : null;
@@ -818,7 +828,7 @@ public partial class SshWindow : FluentWindow, IConnecting
             menu.Items.Add(item);
         }
         Add(Loc.Get("TermCopy"), SymbolRegular.Copy24, () => Post(new { cmd = "copy" }), "Ctrl+C", _hasSelection);
-        Add(Loc.Get("TermPaste"), SymbolRegular.ClipboardPaste24, Paste, "Ctrl+V");
+        Add(Loc.Get("TermPaste"), SymbolRegular.ClipboardPaste24, () => Paste(), "Ctrl+V");
         Add(Loc.Get("TermSelectAll"), SymbolRegular.SelectAllOn24, () => Post(new { cmd = "selectAll" }), "Ctrl+Shift+A");
         Add(Loc.Get("TermFind"), SymbolRegular.Search24, () =>
         {
@@ -842,7 +852,8 @@ public partial class SshWindow : FluentWindow, IConnecting
         menu.IsOpen = true;
     }
 
-    void Paste()
+    /// <param name="before">Sent first when it is pasted: what takes the selection it replaces away.</param>
+    void Paste(string? before = null)
     {
         string text;
         try
@@ -858,7 +869,7 @@ public partial class SshWindow : FluentWindow, IConnecting
             Post(new { focus = true });
             return;
         }
-        Post(new { p = text });
+        Post(new { p = text, before });
     }
 
     static void SaveSettings()

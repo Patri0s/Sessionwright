@@ -361,13 +361,14 @@ try {
     foreach ($k in 'left right', '+{HOME}', 'new', '{ENTER}') { & $keys $k }
     Check ((Said $w) -contains 'you said: new') 'Shift+Home selects to the start'
     Click-On $w; Start-Sleep -Milliseconds 500
-    foreach ($k in 'one two', '{ESC}', 'three', '{ENTER}') { & $keys $k }
-    Check ((Said $w) -contains 'you said: three') 'Esc clears the line'
-    Click-On $w; Start-Sleep -Milliseconds 500
     foreach ($k in 'cut me', '^a', '^x') { & $keys $k }
     $cut = [Windows.Forms.Clipboard]::GetText(); Check ($cut -eq 'cut me') "Ctrl+X cuts what is selected ($cut)"
     foreach ($k in 'pasted ', '^v', '{ENTER}') { & $keys $k }
     Check ((Said $w) -contains 'you said: pasted cut me') 'what was cut is gone from the line, and pastes back'
+    Click-On $w; Start-Sleep -Milliseconds 500
+    [Windows.Forms.Clipboard]::SetText('new words') # Said copied the whole terminal there
+    foreach ($k in 'old text', '^a', '^v', '{ENTER}') { & $keys $k }
+    Check ((Said $w) -contains 'you said: new words') 'Ctrl+V over a selection replaces it'
     Shot $w '10-editing'
 
     Write-Host 'Connecting again by itself after the server went away'

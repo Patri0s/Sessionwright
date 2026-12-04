@@ -25,8 +25,8 @@ static class WhatsNew
              "Pliki na serwerze: panel obok terminala SSH (przycisk folderu na pasku tytułu) z folderami serwera. Dwuklik otwiera folder albo pobiera plik; pliki upuszczone na panel trafiają do folderu, który pokazuje."),
             ("The master password can be unlocked with Windows Hello (fingerprint, face or PIN): turn it on under Settings › Password protection, on each PC. The master password stays for when Hello is cancelled.",
              "Hasło główne można odblokować przez Windows Hello (odcisk palca, twarz lub PIN): włącz to w Ustawienia › Ochrona haseł, na każdym komputerze osobno. Hasło główne zostaje na wypadek anulowania Hello."),
-            ("An SSH terminal edits what you type as Windows does: Ctrl+A selects it, Shift with the arrows, Home and End selects a part, typing or Backspace replaces the selection, Ctrl+X cuts it, Ctrl+Backspace deletes a word and Esc clears the line. Settings › Terminal can leave these keys to the shell.",
-             "Terminal SSH edytuje wpisany tekst jak Windows: Ctrl+A go zaznacza, Shift ze strzałkami, Home i End zaznacza fragment, pisanie lub Backspace zastępuje zaznaczenie, Ctrl+X je wycina, Ctrl+Backspace usuwa słowo, a Esc czyści linię. Ustawienia › Terminal mogą zostawić te klawisze powłoce."),
+            ("An SSH terminal edits what you type as Windows does: Ctrl+A selects it, Shift with the arrows, Home and End selects a part, typing or Backspace replaces the selection, Ctrl+X cuts it and Ctrl+Backspace deletes a word. Settings › Terminal can leave these keys to the shell.",
+             "Terminal SSH edytuje wpisany tekst jak Windows: Ctrl+A go zaznacza, Shift ze strzałkami, Home i End zaznacza fragment, pisanie lub Backspace zastępuje zaznaczenie, Ctrl+X je wycina, a Ctrl+Backspace usuwa słowo. Ustawienia › Terminal mogą zostawić te klawisze powłoce."),
         ]),
         ("2026-12-02",
         [

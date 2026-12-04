@@ -107,7 +107,13 @@ static class History
 
     static void Save()
     {
-        try { File.WriteAllText(FilePath, JsonSerializer.Serialize(Load())); }
+        try
+        {
+            // Beside it first: a write cut short (a crash, the power) leaves the history as it was, not unreadable.
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(Load()));
+            File.Move(tmp, FilePath, overwrite: true);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Log.Warn($"The history was not saved: {ex.Message}");

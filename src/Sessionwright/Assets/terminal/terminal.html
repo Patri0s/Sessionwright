@@ -107,7 +107,7 @@ term.onData(data => {
   if (statusBox.classList.contains('on')) return;
   noteStart();
   send({ t: 'in', d: data });
-  if (/[\r\x03\x04]/.test(data)) typed = null; // run, interrupted, or ended: the next prompt starts anew
+  if (/[\r\x03\x04\x1a]/.test(data)) typed = null; // run, interrupted, ended or suspended: the next prompt starts anew
 });
 term.onResize(size => send({ t: 'size', c: size.cols, r: size.rows }));
 // What the shell calls itself (user@host: folder): Sessionwright shows it in the window's title.
@@ -216,11 +216,12 @@ document.addEventListener('wheel', e => {
   setSize(term.options.fontSize + (e.deltaY < 0 ? 1 : -1), true);
 }, { passive: false, capture: true });
 
-// ---------- What is typed, edited as in Windows: Ctrl+A, Shift with the arrows, Home and End, Ctrl+Backspace, Esc ----------
+// ---------- What is typed, edited as in Windows: Ctrl+A, Shift with the arrows, Home and End, Ctrl+Backspace ----------
 // The shell does not say where its prompt ends: what is typed starts where the cursor was when typing began after the
 // last Enter. The prompt's text before it finds that line again when the shell prints it anew (Tab's list, Ctrl+L).
-// Only arrows and Backspace go to the shell, which every shell knows; words with Alt+B / F / D / Backspace (readline's,
-// zsh's). Not in a full-screen program (vim, mc, tmux): its keys are its own. Off in Settings, the keys are the shell's.
+// Only arrows and Backspace go to the shell, which every shell knows; Ctrl with the arrows as xterm sends them (bash's
+// inputrc, zsh, fish and PowerShell know those), Ctrl+Backspace as Ctrl+W. Esc stays the shell's (vi mode).
+// Not in a full-screen program (vim, mc, tmux): its keys are its own. Off in Settings, the keys are the shell's.
 let windowsKeys = true;
 let typed = null; // {x, y, prompt}: where what is typed starts, y in the whole buffer
 let held = null;  // {x, y}: the fixed end of a selection made with the keys; the cursor is its other end
@@ -229,10 +230,13 @@ const normalScreen = () => term.buffer.active.type === 'normal';
 const cursorAt = () => { const b = term.buffer.active; return { x: b.cursorX, y: b.baseY + b.cursorY }; };
 const offset = p => p.y * term.cols + p.x;
 const chars = s => [...s].length;
+// Noted again when the one noted is no longer found: typed while a command still printed, or the terminal's own
+// answers (where the cursor is) before the prompt. No prompt before it: nothing to find the line by, not noted.
 function noteStart() {
-  if (typed || !normalScreen()) return;
+  if (!normalScreen() || (typed && input())) return;
   const c = cursorAt(), line = term.buffer.active.getLine(c.y);
-  typed = { x: c.x, y: c.y, prompt: line ? line.translateToString(false, 0, c.x) : '' };
+  const prompt = line ? line.translateToString(false, 0, c.x) : '';
+  typed = prompt.trim() ? { x: c.x, y: c.y, prompt } : null;
 }
 // The cell after the last one with text in a row.
 function lineEnd(line) {
@@ -312,7 +316,8 @@ function editKey(e) {
       typeIn(data);
       return false;
     }
-    if (any && ctrl && !shift && letter(e, 'V')) { typeIn(removeHeld()); e.preventDefault(); send({ t: 'paste' }); return false; }
+    // Taken away only with the paste: several lines are asked about first, and may not be pasted.
+    if (any && ctrl && !shift && letter(e, 'V')) { e.preventDefault(); send({ t: 'paste', before: removeHeld() }); return false; }
     if (ctrl && !shift && letter(e, 'C')) return undefined; // copied, as any selection is
     // A character typed over it takes its place (AltGr is Ctrl+Alt: its letters too).
     if (any && e.key.length === 1 && !(e.ctrlKey && !e.altKey) && !e.metaKey) { typeIn(removeHeld()); return undefined; }
@@ -333,21 +338,14 @@ function editKey(e) {
     noteStart();
     if (!held) held = cursorAt();
     const c = cursorAt();
-    const keys = ctrl && e.key === 'ArrowLeft' ? '\x1bb' : ctrl && e.key === 'ArrowRight' ? '\x1bf'
+    const keys = ctrl && e.key === 'ArrowLeft' ? '\x1b[1;5D' : ctrl && e.key === 'ArrowRight' ? '\x1b[1;5C'
       : e.key === 'ArrowLeft' ? '\x1b[D' : e.key === 'ArrowRight' ? '\x1b[C'
       : e.key === 'Home' ? '\x1b[D'.repeat(chars(textBetween(r.start, c))) : '\x1b[C'.repeat(chars(textBetween(c, r.end)));
     typeIn(keys);
     return false;
   }
-  if (!e.ctrlKey && !e.altKey && !shift && e.key === 'Escape' && r && offset(r.end) > offset(r.start)) {
-    // All of what is typed goes, as in PowerShell: Esc alone is still the shell's when nothing is.
-    typeIn('\x1b[C'.repeat(chars(textBetween(cursorAt(), r.end))) + '\x7f'.repeat(chars(textBetween(r.start, r.end))));
-    return false;
-  }
-  if (ctrl && !shift) {
-    const word = { Backspace: '\x1b\x7f', Delete: '\x1bd', ArrowLeft: '\x1bb', ArrowRight: '\x1bf' }[e.key];
-    if (word) { noteStart(); typeIn(word); return false; }
-  }
+  // The word before: Ctrl+W, which bash, zsh, fish and PowerShell's Emacs mode know (xterm's ^H is one character).
+  if (ctrl && !shift && e.key === 'Backspace') { noteStart(); typeIn('\x17'); return false; }
   return undefined;
 }
 
@@ -426,7 +424,7 @@ document.addEventListener('drop', e => {
 chrome.webview.addEventListener('message', e => {
   const m = e.data;
   if (m.o) term.write(Uint8Array.from(atob(m.o), c => c.charCodeAt(0)));
-  else if (m.p !== undefined) term.paste(m.p);
+  else if (m.p !== undefined) { if (m.before) typeIn(m.before); term.paste(m.p); }
   else if (m.theme) {
     term.options.theme = m.theme;
     document.documentElement.style.setProperty('--bg', m.theme.background);

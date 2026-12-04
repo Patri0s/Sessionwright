@@ -13,6 +13,7 @@ namespace Sessionwright;
 public partial class SshWindow
 {
     Sftp? _sftp;
+    Task<Sftp>? _opening; // its sign-in, while it lasts: one for all who ask meanwhile
     string? _folder; // the server's folder the panel shows (its full path)
     bool _reading;
 
@@ -35,6 +36,20 @@ public partial class SshWindow
     async Task<Sftp> SftpAsync()
     {
         if (_sftp != null) return _sftp;
+        Sftp sftp;
+        try { sftp = await (_opening ??= OpenSftpAsync()); }
+        finally { _opening = null; }
+        // The panel was closed while it signed in: not kept for nobody.
+        if (FilesPanel.Visibility != Visibility.Visible)
+        {
+            sftp.Dispose();
+            throw new OperationCanceledException();
+        }
+        return _sftp = sftp;
+    }
+
+    Task<Sftp> OpenSftpAsync()
+    {
         if (Ssh.Program() is not { } program) throw new SftpException(Loc.Get("SshMissing"));
         if (!TryJump(out var jump, out var config)) throw new SftpException(Loc.Get("SshJumpBad"));
         // -T: no terminal; -s: "sftp" is the server's SFTP service, not a command of its shell.
@@ -42,7 +57,7 @@ public partial class SshWindow
             throw new SftpException(Loc.Format("SshBadAddress", Connection.Address));
         Log.Info($"{Connection.Title}: SFTP for the file panel");
         (_passwordGiven, _jumpPasswordGiven) = (false, false); // a sign-in of its own: the saved passwords once more
-        return _sftp = await Sftp.OpenAsync(command + " sftp", _pipe, id => _children.Add(id), _closed.Token);
+        return Sftp.OpenAsync(command + " sftp", _pipe, id => _children.Add(id), _closed.Token);
     }
 
     /// <summary>Shows the folder <paramref name="path"/> (relative ones from the home folder there); the one shown stays when it cannot be read.</summary>
@@ -123,6 +138,7 @@ public partial class SshWindow
         }
         catch (SftpException) { DownloadTo(entry, Downloads()); }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { Said(Loc.Get("FilesLost")); }
+        catch (OperationCanceledException) { } // the panel or the window was closed
     }
 
     static string Downloads() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -20,12 +21,13 @@ sealed class SshTunnel : IDisposable
     readonly StringBuilder _said = new();
     readonly Connection _via;
     readonly Func<Window?> _owner;
-    bool _passwordGiven;
+    readonly string? _config; // written for the connection it goes through, gone with the tunnel
+    bool _passwordGiven, _jumpPasswordGiven;
 
     /// <summary>The port on 127.0.0.1 the session connects to.</summary>
     public int Port { get; }
 
-    SshTunnel(Process ssh, int port, Connection via, Func<Window?> owner) => (_ssh, Port, _via, _owner) = (ssh, port, via, owner);
+    SshTunnel(Process ssh, int port, Connection via, Func<Window?> owner, string? config) => (_ssh, Port, _via, _owner, _config) = (ssh, port, via, owner, config);
 
     /// <summary>
     /// Starts ssh to <paramref name="via"/> with the forward to <paramref name="target"/>'s RDP port and waits until the
@@ -40,9 +42,15 @@ sealed class SshTunnel : IDisposable
         // -N: no shell, only the forward. ExitOnForwardFailure (added for any forward): a port taken meanwhile ends ssh
         // with its reason instead of a session that connects to nothing.
         string[] forward = ["-N", "-L", $"127.0.0.1:{port}:{to}:{target.Port}"];
-        if (Ssh.CommandLine(program, via.Host, via.Port, SshWindow.UserOf(via), Ssh.KeyPath(via.SshKeyFile), forwards: forward) is not { } command)
-            throw new TunnelException(Loc.Get("TunnelBadVia"));
         var pipe = "sessionwright-tunnel-" + Guid.NewGuid().ToString("N");
+        // The SSH connection may itself go through another: as its terminal does.
+        if (!SshWindow.TryJumpOf(via, pipe, out var jump, out var config))
+            throw new TunnelException(Loc.Get("SshJumpBad"));
+        if (Ssh.CommandLine(program, via.Host, via.Port, SshWindow.UserOf(via), Ssh.KeyPath(via.SshKeyFile), jump, forward, config) is not { } command)
+        {
+            Delete(config);
+            throw new TunnelException(Loc.Get("TunnelBadVia"));
+        }
         var (exe, arguments) = BeforeConnecting.Split(command);
         var start = new ProcessStartInfo(exe, arguments)
         {
@@ -55,8 +63,17 @@ sealed class SshTunnel : IDisposable
             (Environment.ProcessPath!, "force", "sessionwright", pipe);
         Process ssh;
         try { ssh = Process.Start(start) ?? throw new TunnelException(Loc.Get("TunnelBadVia")); }
-        catch (System.ComponentModel.Win32Exception ex) { throw new TunnelException(Loc.Format("SshNotStarted", ex.Message)); }
-        var tunnel = new SshTunnel(ssh, port, via, owner);
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Delete(config);
+            throw new TunnelException(Loc.Format("SshNotStarted", ex.Message));
+        }
+        catch (TunnelException)
+        {
+            Delete(config);
+            throw;
+        }
+        var tunnel = new SshTunnel(ssh, port, via, owner, config);
         ssh.ErrorDataReceived += (_, e) =>
         {
             if (e.Data == null) return;
@@ -113,18 +130,37 @@ sealed class SshTunnel : IDisposable
             return trusted ? "yes" : "no";
         }
         // The SSH connection's own account on its own host: its saved password, once (refused, it is asked for).
-        if (!_passwordGiven && Ssh.AsksPasswordOf(question, _via.Host)
-            && (SshWindow.UserOf(_via) is not { Length: > 0 } user || Ssh.AsksAbout(question, user))
-            && App.Store.Resolve(_via).Credential?.Secret is { } secret)
+        var own = Ssh.AsksPasswordOf(question, _via.Host) && (SshWindow.UserOf(_via) is not { Length: > 0 } user || Ssh.AsksAbout(question, user));
+        if (own && !_passwordGiven && Saved(_via) is { } password)
         {
             _passwordGiven = true;
-            try { return Store.Unprotect(secret); }
-            catch (System.Security.Cryptography.CryptographicException ex)
-            {
-                Log.Info($"{_via.Title}: the saved password could not be used for the tunnel ({ex.GetType().Name})");
-            }
+            return password;
+        }
+        // The one it goes through asks: that one's saved password, once, for its own account.
+        if (!own && !_jumpPasswordGiven && SshWindow.JumpOf(_via) is { } jump && Ssh.AsksPasswordOf(question, jump.Host)
+            && (SshWindow.UserOf(jump) is not { Length: > 0 } jumpUser || Ssh.AsksAbout(question, jumpUser)) && Saved(jump) is { } jumpPassword)
+        {
+            _jumpPasswordGiven = true;
+            return jumpPassword;
         }
         return PasswordPrompt.Ask(owner, question.Trim(), confirm: false, button: Loc.Get("Connect"), minLength: 0, label: Loc.Get("Password"));
+    }
+
+    static string? Saved(Connection c)
+    {
+        if (App.Store.Resolve(c).Credential?.Secret is not { } secret) return null;
+        try { return Store.Unprotect(secret); }
+        catch (System.Security.Cryptography.CryptographicException ex)
+        {
+            Log.Info($"{c.Title}: the saved password could not be used for the tunnel ({ex.GetType().Name})");
+            return null;
+        }
+    }
+
+    static void Delete(string? file)
+    {
+        try { if (file != null) File.Delete(file); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // left behind: it names a key file, no secret
     }
 
     /// <summary>A port of 127.0.0.1 nothing listens on now (the system's pick).</summary>
@@ -151,6 +187,7 @@ sealed class SshTunnel : IDisposable
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { } // ended meanwhile
         _ssh.Dispose();
+        Delete(_config);
     }
 }
 
