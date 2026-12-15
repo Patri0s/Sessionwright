@@ -46,12 +46,14 @@ public partial class MainWindow : FluentWindow
         Sessions.Open.CollectionChanged += (_, _) =>
         {
             UpdateOpenMarkers();
+            Refilter("Open");
             UpdateHomeLists();
             UpdateChrome();
         };
         Sessions.Terminals.CollectionChanged += (_, _) =>
         {
             UpdateOpenMarkers();
+            Refilter("Open");
             UpdateHomeLists();
             UpdateChrome();
         };
@@ -232,7 +234,22 @@ public partial class MainWindow : FluentWindow
         ExpandButtons.Visibility = Store.Data.Groups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Tree.Visibility = Store.Roots.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyTree.Visibility = Store.Roots.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyTreeText.Text = Loc.Get(_treeFilter == "" ? "NoConnections" : "FilterNoMatch");
         TreeHeader.Text = Loc.Get("Connections");
+        FilterButton.Visibility = hasConnections ? Visibility.Visible : Visibility.Collapsed;
+        // A filter on: the icon filled in the accent color, and the filter named on it (the header has no room beside the buttons).
+        var filterIcon = (Wpf.Ui.Controls.SymbolIcon)FilterButton.Icon!;
+        filterIcon.Filled = _treeFilter != "";
+        if (_treeFilter != "") filterIcon.SetResourceReference(ForegroundProperty, "AccentTextFillColorPrimaryBrush");
+        else filterIcon.ClearValue(ForegroundProperty);
+        var filterTip = Loc.Get("TreeFilter");
+        foreach (var item in FilterButton.ContextMenu!.Items.OfType<MenuItem>())
+        {
+            item.IsChecked = (string)item.Tag == _treeFilter;
+            if (item.IsChecked && _treeFilter != "") filterTip += ": " + item.Header;
+        }
+        FilterButton.ToolTip = filterTip;
+        System.Windows.Automation.AutomationProperties.SetName(FilterButton, filterTip);
 
         var open = Sessions.OpenCount > 0;
         OpenSessionsPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
@@ -417,13 +434,14 @@ public partial class MainWindow : FluentWindow
 
     // While the menu is open the button takes no clicks: a click on it only closes the menu (as a click outside it)
     // instead of the button opening it again right after.
-    void MoreMenu_Closed(object sender, RoutedEventArgs e) => MoreButton.IsHitTestVisible = true;
+    void ButtonMenu_Closed(object sender, RoutedEventArgs e) => ((ContextMenu)sender).PlacementTarget.IsHitTestVisible = true;
 
-    void More_Click(object sender, RoutedEventArgs e)
+    void MenuButton_Click(object sender, RoutedEventArgs e)
     {
-        var menu = MoreButton.ContextMenu!;
-        MoreButton.IsHitTestVisible = false;
-        menu.PlacementTarget = MoreButton;
+        var button = (FrameworkElement)sender;
+        var menu = button.ContextMenu!;
+        button.IsHitTestVisible = false;
+        menu.PlacementTarget = button;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         menu.IsOpen = true;
     }
@@ -443,6 +461,31 @@ public partial class MainWindow : FluentWindow
 
     void ExpandAll_Click(object sender, RoutedEventArgs e) => ExpandAll(true);
     void CollapseAll_Click(object sender, RoutedEventArgs e) => ExpandAll(false);
+
+    // ---------- Tree filter: only the reachable connections, or only those with a session open ----------
+
+    string _treeFilter = "";
+
+    void TreeFilter_Click(object sender, RoutedEventArgs e)
+    {
+        _treeFilter = (string)((MenuItem)sender).Tag;
+        Store.TreeFilter = _treeFilter switch
+        {
+            "Reachable" => c => c.Online == true,
+            "Open" => c => c.IsOpen,
+            _ => null,
+        };
+        RebuildTree();
+        UpdateChrome();
+    }
+
+    /// <summary>What <paramref name="filter"/> looks at changed (a probe ended, a session opened or closed): the tree follows.</summary>
+    void Refilter(string filter)
+    {
+        if (_treeFilter != filter) return;
+        RebuildTree();
+        UpdateChrome();
+    }
 
     void ExpandAll(bool expanded)
     {

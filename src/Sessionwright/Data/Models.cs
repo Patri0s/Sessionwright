@@ -194,6 +194,16 @@ public partial class Group : Node
     /// <summary>Its connections are kept in step with the VMs of an Azure subscription; null = an ordinary group.</summary>
     public AzureSyncRule? AzureSync { get; set; }
     [JsonIgnore] public ObservableCollection<Node> Children { get; } = [];
+    /// <summary>The connections under it in the tree, in its subgroups too (only those the tree's filter keeps); shown when folded.</summary>
+    [JsonIgnore] public int ConnectionCount => Children.Sum(n => n is Group g ? g.ConnectionCount : 1);
+    [JsonIgnore] public override string Spoken => $"{Name}, {Loc.Get("SpokenGroup")}, {Loc.Format("SpokenCount", ConnectionCount)}";
+
+    /// <summary>After the tree was built anew: the count and what is announced follow.</summary>
+    public void Recount()
+    {
+        OnPropertyChanged(nameof(ConnectionCount));
+        OnPropertyChanged(nameof(Spoken));
+    }
 }
 
 /// <summary>How a connection is made: a remote desktop, or a terminal over SSH.</summary>

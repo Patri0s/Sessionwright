@@ -167,7 +167,21 @@
                         </Style>
                     </ui:SymbolIcon.Style>
                 </ui:SymbolIcon>
-                <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <!-- How many connections a folded group holds, right after its name -->
+                <DockPanel Grid.Column="1" HorizontalAlignment="Left">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ConnectionCount}" Margin="6,0,0,0" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Expanded}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
             </Grid>
         </HierarchicalDataTemplate>
 
@@ -388,9 +402,9 @@
                                ToolTip="{l:L NewConnectionTip}" Margin="0,0,6,0" />
                     <ui:Button Style="{StaticResource ToolbarButton}" Icon="{ui:SymbolIcon FolderAdd24}" Click="NewGroup_Click" ToolTip="{l:L NewGroup}" />
                     <ui:Button Style="{StaticResource ToolbarButton}" Icon="{ui:SymbolIcon Key24}" Click="Credentials_Click" ToolTip="{l:L Credentials}" />
-                    <ui:Button x:Name="MoreButton" Style="{StaticResource ToolbarButton}" Icon="{ui:SymbolIcon MoreHorizontal24}" Click="More_Click" ToolTip="{l:L More}">
+                    <ui:Button x:Name="MoreButton" Style="{StaticResource ToolbarButton}" Icon="{ui:SymbolIcon MoreHorizontal24}" Click="MenuButton_Click" ToolTip="{l:L More}">
                         <ui:Button.ContextMenu>
-                            <ContextMenu Closed="MoreMenu_Closed">
+                            <ContextMenu Closed="ButtonMenu_Closed">
                                 <MenuItem Header="{l:L Import}" Click="Import_Click" Icon="{ui:SymbolIcon ArrowImport24}" />
                                 <MenuItem Header="{l:L Export}" Click="Export_Click" Icon="{ui:SymbolIcon ArrowExportLtr24}" />
                                 <Separator />
@@ -492,6 +506,16 @@
                             <ui:Button Style="{StaticResource IconButton}" Icon="{ui:SymbolIcon ChevronDoubleUp20, FontSize=16}"
                                        Click="CollapseAll_Click" ToolTip="{l:L CollapseAll}" />
                         </StackPanel>
+                        <ui:Button x:Name="FilterButton" Style="{StaticResource IconButton}" Icon="{ui:SymbolIcon Filter20, FontSize=16}"
+                                   Click="MenuButton_Click" ToolTip="{l:L TreeFilter}">
+                            <ui:Button.ContextMenu>
+                                <ContextMenu Closed="ButtonMenu_Closed">
+                                    <MenuItem Header="{l:L FilterAll}" Tag="" Click="TreeFilter_Click" IsCheckable="True" />
+                                    <MenuItem Header="{l:L FilterReachable}" Tag="Reachable" Click="TreeFilter_Click" IsCheckable="True" />
+                                    <MenuItem Header="{l:L FilterOpen}" Tag="Open" Click="TreeFilter_Click" IsCheckable="True" />
+                                </ContextMenu>
+                            </ui:Button.ContextMenu>
+                        </ui:Button>
                         <ui:Button x:Name="RefreshProbeButton" Style="{StaticResource IconButton}" Icon="{ui:SymbolIcon ArrowSync16}"
                                    Click="RefreshProbe_Click" ToolTip="{l:L RefreshAvailability}" />
                     </StackPanel>
@@ -518,7 +542,7 @@
                     <StackPanel x:Name="EmptyTree" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16">
                         <ui:SymbolIcon Symbol="Desktop32" FontSize="40" HorizontalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Text="{l:L NoConnections}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"
+                        <TextBlock x:Name="EmptyTreeText" Text="{l:L NoConnections}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </Grid>

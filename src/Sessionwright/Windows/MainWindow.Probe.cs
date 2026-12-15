@@ -61,6 +61,7 @@ public partial class MainWindow
                 }
                 finally { gate.Release(); }
             }));
+            Refilter("Reachable");
         }
         finally
         {

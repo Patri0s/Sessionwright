@@ -14,6 +14,31 @@ public class StoreTests : IDisposable
     }
 
     [Fact]
+    public void TreeFilter_HidesConnectionsAndEmptyGroups_CountsWhatIsLeft_KeepsOrder()
+    {
+        var store = Store.Load(File);
+        var prod = new Group { Name = "Prod" };
+        var sub = new Group { Name = "Sub", ParentId = prod.Id };
+        var lab = new Group { Name = "Lab" };
+        store.Data.Groups.Add(prod); store.Data.Groups.Add(sub); store.Data.Groups.Add(lab);
+        Connection C(string name, Guid? parent, bool online) { var c = new Connection { Name = name, Host = name, ParentId = parent, Online = online }; store.Data.Connections.Add(c); return c; }
+        C("p1", prod.Id, true); C("p2", prod.Id, false); C("s1", sub.Id, true); C("l1", lab.Id, false); C("top", null, false);
+        store.BuildTree();
+        Assert.Equal(3, prod.ConnectionCount); // its subgroup's too
+
+        store.TreeFilter = c => c.Online == true;
+        store.BuildTree();
+        Assert.Equal(["Prod"], store.Roots.Select(n => n.Name)); // Lab and the top-level connection had nothing to show
+        Assert.Equal(["Sub", "p1"], prod.Children.Select(n => n.Name));
+        Assert.Equal(2, prod.ConnectionCount);
+
+        store.TreeFilter = null;
+        store.BuildTree();
+        Assert.Equal(["Lab", "Prod", "top"], store.Roots.Select(n => n.Name));
+        Assert.Equal(["Sub", "p1", "p2"], prod.Children.Select(n => n.Name));
+    }
+
+    [Fact]
     public void Order_ByNameFirst_ThenAsMovedAndSaved()
     {
         var store = Store.Load(File);

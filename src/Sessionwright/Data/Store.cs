@@ -219,6 +219,9 @@ public sealed class Store
     /// order; nodes not placed yet (new, imported, files from before ordering) follow by name. The positions are then
     /// renumbered 1..n, so every node has one.
     /// </summary>
+    /// <summary>Only the connections it keeps are in the tree, with the groups they are in; null = all.</summary>
+    public Func<Connection, bool>? TreeFilter { get; set; }
+
     public void BuildTree()
     {
         var groups = Data.Groups.ToDictionary(g => g.Id);
@@ -239,6 +242,18 @@ public sealed class Store
                     children.Add(n);
                 }
             }
+        }
+        // After the order is set: the hidden nodes keep their places for when the filter is off again.
+        if (TreeFilter is { } keep) Prune(Roots, keep);
+        foreach (var g in groups.Values) g.Recount();
+    }
+
+    static void Prune(ObservableCollection<Node> nodes, Func<Connection, bool> keep)
+    {
+        for (var i = nodes.Count - 1; i >= 0; i--)
+        {
+            if (nodes[i] is Group g) Prune(g.Children, keep);
+            if (nodes[i] is Connection c ? !keep(c) : ((Group)nodes[i]).Children.Count == 0) nodes.RemoveAt(i);
         }
     }
 
