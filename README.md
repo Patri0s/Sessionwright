@@ -15,6 +15,7 @@ starting the machine, seeing who is signed in, running a script on it.
 ![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4)
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea043)](LICENSE)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Patri0s)
 
 [**Download**](https://github.com/Patri0s/Sessionwright/releases/latest) ·
 [Features](#features) ·
@@ -303,6 +304,10 @@ git push origin v1.1.0
 Locally, `build/publish.ps1 -Version 1.1.0 -UpdateFeed https://github.com/Patri0s/Sessionwright -Upload` does the same; `-SignParams` or `-AzureTrustedSignFile` signs the installer. Details are in the script's header.
 
 </details>
+
+## Support
+
+Sessionwright is free and stays free. If it saves you time, you can [buy me a coffee](https://buymeacoffee.com/Patri0s) — it keeps the evenings spent on it going.
 
 ## Contributing
 
