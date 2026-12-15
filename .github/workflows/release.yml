@@ -26,3 +26,15 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         # The tag and repository come in as variables, never as script text.
         run: ./build/publish.ps1 -Version $env:TAG.TrimStart('v') -UpdateFeed "https://github.com/$env:REPOSITORY" -Msi -Upload
+
+  # A pull request to winget-pkgs with the new version (winget install Patri0s.Sessionwright). Needs a fork of
+  # microsoft/winget-pkgs on the owner's account and a WINGET_TOKEN secret: a classic token with the public_repo scope.
+  winget:
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
+        with:
+          identifier: Patri0s.Sessionwright
+          installers-regex: 'Setup\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
