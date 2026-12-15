@@ -89,6 +89,7 @@ public partial class MainWindow
         if (!SessionKeys.SetQuickConnect(this, Store.Data.Settings.QuickConnectKey))
             Dialog.Show(this, Loc.Format("QuickConnectKeyTaken", Store.Data.Settings.QuickConnectKey), DialogKind.Warning);
         App.ApplyTheme(this);
+        if (!Store.Data.Settings.ProbeHosts && _treeFilter == "Reachable") SetTreeFilter(""); // its results are cleared below
         Refresh();
         if (Store.Data.Settings.ProbeHosts) _ = ProbeAsync();
         else foreach (var c in Store.Data.Connections) c.Online = null;

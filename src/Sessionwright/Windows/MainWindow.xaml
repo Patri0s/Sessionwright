@@ -39,7 +39,11 @@
                 <DataTrigger Binding="{Binding Name}" Value="">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
-                <!-- The compact list: on hover only -->
+            </Style.Triggers>
+        </Style>
+        <!-- In the tree and the favorites; in the compact list on hover only (the home page's cards keep it) -->
+        <Style x:Key="RowAddressCaption" TargetType="TextBlock" BasedOn="{StaticResource AddressCaption}">
+            <Style.Triggers>
                 <DataTrigger Binding="{Binding CompactList, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
@@ -176,6 +180,9 @@
                                     <DataTrigger Binding="{Binding Expanded}" Value="True">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding ConnectionCount}" Value="0">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </TextBlock.Style>
@@ -259,7 +266,7 @@
                             </TextBlock.Style>
                         </TextBlock>
                     </DockPanel>
-                    <TextBlock Style="{StaticResource AddressCaption}" TextTrimming="CharacterEllipsis" ToolTip="{StaticResource AddressTip}" />
+                    <TextBlock Style="{StaticResource RowAddressCaption}" TextTrimming="CharacterEllipsis" ToolTip="{StaticResource AddressTip}" />
                 </StackPanel>
                 <StackPanel Grid.Column="3" Orientation="Horizontal">
                     <ui:SymbolIcon Style="{StaticResource SharedMark}" />

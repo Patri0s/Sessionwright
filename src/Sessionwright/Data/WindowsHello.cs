@@ -27,7 +27,10 @@ static class WindowsHello
         // The wait below keeps the dispatcher running, so a connection reading a sealed password can ask again while the
         // prompt is up. A second request of its own failed at once and showed the master password over the fingerprint:
         // it waits for the prompt that is up instead.
-        if (_asking is not { } asking || !asking.Text.AsSpan().SequenceEqual(text)) _asking = asking = (text, KeyAsync(text, create));
+        // Another text: one prompt at a time, so the one that is up is waited for first.
+        if (_asking is { } other && !other.Text.AsSpan().SequenceEqual(text)) Try(() => Wait(other.Task), null);
+        if (_asking is not { } asking || !asking.Text.AsSpan().SequenceEqual(text) || asking.Task.IsCompleted)
+            _asking = asking = (text, KeyAsync(text, create));
         try { return Try(() => Wait(asking.Task), null); }
         finally { if (asking.Task.IsCompleted && _asking?.Task == asking.Task) _asking = null; }
     }

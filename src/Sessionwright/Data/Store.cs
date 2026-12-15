@@ -214,14 +214,14 @@ public sealed class Store
         _skipBackup = false;
     }
 
+    /// <summary>Only the connections it keeps are in the tree, with the groups they are in; null = all.</summary>
+    public Func<Connection, bool>? TreeFilter { get; set; }
+
     /// <summary>
     /// Rebuilds the tree: in each group (and the top level) the groups first, then the connections, each in their manual
     /// order; nodes not placed yet (new, imported, files from before ordering) follow by name. The positions are then
     /// renumbered 1..n, so every node has one.
     /// </summary>
-    /// <summary>Only the connections it keeps are in the tree, with the groups they are in; null = all.</summary>
-    public Func<Connection, bool>? TreeFilter { get; set; }
-
     public void BuildTree()
     {
         var groups = Data.Groups.ToDictionary(g => g.Id);

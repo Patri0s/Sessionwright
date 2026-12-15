@@ -165,6 +165,13 @@ public partial class MainWindow : FluentWindow
         var viewer = FindChild<ScrollViewer>(Tree);
         var offset = viewer?.VerticalOffset ?? 0;
         Store.BuildTree();
+        // A node just added, moved or edited that the filter would hide: the filter goes, rather than the node seeming lost.
+        if (select != null && _treeFilter != "" && !AllNodes().Contains(select))
+        {
+            SetTreeFilter("");
+            Store.BuildTree();
+            UpdateChrome();
+        }
         if (select != null) foreach (var g in Store.Ancestors(select)) g.Expanded = true;
         Dispatcher.BeginInvoke(() =>
         {
@@ -246,6 +253,7 @@ public partial class MainWindow : FluentWindow
         foreach (var item in FilterButton.ContextMenu!.Items.OfType<MenuItem>())
         {
             item.IsChecked = (string)item.Tag == _treeFilter;
+            if ((string)item.Tag == "Reachable") item.IsEnabled = Store.Data.Settings.ProbeHosts; // nothing is known reachable without the checks
             if (item.IsChecked && _treeFilter != "") filterTip += ": " + item.Header;
         }
         FilterButton.ToolTip = filterTip;
@@ -468,21 +476,32 @@ public partial class MainWindow : FluentWindow
 
     void TreeFilter_Click(object sender, RoutedEventArgs e)
     {
-        _treeFilter = (string)((MenuItem)sender).Tag;
-        Store.TreeFilter = _treeFilter switch
+        SetTreeFilter((string)((MenuItem)sender).Tag);
+        RebuildTree();
+        UpdateChrome();
+    }
+
+    /// <summary>Call <see cref="RebuildTree"/> after.</summary>
+    void SetTreeFilter(string filter)
+    {
+        _treeFilter = filter;
+        Store.TreeFilter = filter switch
         {
             "Reachable" => c => c.Online == true,
             "Open" => c => c.IsOpen,
             _ => null,
         };
-        RebuildTree();
-        UpdateChrome();
     }
 
-    /// <summary>What <paramref name="filter"/> looks at changed (a probe ended, a session opened or closed): the tree follows.</summary>
+    /// <summary>
+    /// What <paramref name="filter"/> looks at changed (a probe ended, a session opened or closed): the tree follows, only
+    /// when other connections match now. Rebuilt every time, the frequent retries of unreachable hosts would close an open
+    /// menu or end a drag in the tree.
+    /// </summary>
     void Refilter(string filter)
     {
-        if (_treeFilter != filter) return;
+        if (_treeFilter != filter || Store.TreeFilter is not { } keep) return;
+        if (AllNodes().OfType<Connection>().ToHashSet().SetEquals(Store.Data.Connections.Where(keep))) return;
         RebuildTree();
         UpdateChrome();
     }

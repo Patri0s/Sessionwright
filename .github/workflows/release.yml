@@ -31,6 +31,7 @@ jobs:
   # microsoft/winget-pkgs on the owner's account and a WINGET_TOKEN secret: a classic token with the public_repo scope.
   winget:
     needs: release
+    if: ${{ !contains(github.ref_name, '-') }} # a prerelease tag (v1.7.0-rc.1) stays out of winget
     runs-on: windows-latest
     steps:
       - uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
