@@ -14,7 +14,6 @@ uruchomienie maszyny, sprawdzenie, kto jest zalogowany, wykonanie na niej skrypt
 ![Platforma](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4)
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4)
 [![Licencja: MIT](https://img.shields.io/badge/licencja-MIT-2ea043)](../LICENSE)
-[![Buy Me a Coffee](https://img.shields.io/badge/Postaw%20kaw%C4%99-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/Patri0s)
 
 [**Pobierz**](https://github.com/Patri0s/Sessionwright/releases/latest) ·
 [Funkcje](#funkcje) ·
@@ -22,6 +21,10 @@ uruchomienie maszyny, sprawdzenie, kto jest zalogowany, wykonanie na niej skrypt
 [Azure](#azure) ·
 [Dane](#dane-i-prywatność) ·
 [English](../README.md)
+
+<br>
+
+<a href="https://buymeacoffee.com/patri0s"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="50"></a>
 
 <br>
 
@@ -314,7 +317,9 @@ Lokalnie to samo robi skrypt (token z `GITHUB_TOKEN` albo z zalogowanego GitHub 
 
 ## Wsparcie
 
-Sessionwright jest darmowy i taki zostanie. Jeśli oszczędza Ci czas, możesz [postawić mi kawę](https://buymeacoffee.com/Patri0s) — to pomaga w wieczorach spędzonych nad nim.
+Sessionwright jest darmowy i taki zostanie. Jeśli oszczędza Ci czas, możesz [postawić mi kawę](https://buymeacoffee.com/patri0s) — to pomaga w wieczorach spędzonych nad nim.
+
+<a href="https://buymeacoffee.com/patri0s"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="50"></a>
 
 ## Współpraca
 
