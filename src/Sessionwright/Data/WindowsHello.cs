@@ -19,18 +19,20 @@ static class WindowsHello
     /// <summary>Hello is set up for this account (a PIN at least).</summary>
     public static bool Available => _available ??= Try(() => Wait(KeyCredentialManager.IsSupportedAsync()), false);
 
-    static (byte[] Text, Task<byte[]?> Task)? _asking;
+    static (byte[] Text, bool Create, Task<byte[]?> Task)? _asking;
 
     /// <summary>The key for <paramref name="text"/>, after Hello's prompt; null when cancelled or Hello failed.</summary>
     public static byte[]? Key(byte[] text, bool create)
     {
         // The wait below keeps the dispatcher running, so a connection reading a sealed password can ask again while the
         // prompt is up. A second request of its own failed at once and showed the master password over the fingerprint:
-        // it waits for the prompt that is up instead.
-        // Another text: one prompt at a time, so the one that is up is waited for first.
-        if (_asking is { } other && !other.Text.AsSpan().SequenceEqual(text)) Try(() => Wait(other.Task), null);
-        if (_asking is not { } asking || !asking.Text.AsSpan().SequenceEqual(text) || asking.Task.IsCompleted)
-            _asking = asking = (text, KeyAsync(text, create));
+        // it waits for the prompt that is up instead. One that cannot answer it (another text, or one that may not create
+        // the key pair this one has to) still waits for it first, then asks: one prompt at a time.
+        if (_asking is not { } asking || !asking.Text.AsSpan().SequenceEqual(text) || asking.Task.IsCompleted || create && !asking.Create)
+        {
+            if (_asking is { } pending && !pending.Task.IsCompleted) Try(() => Wait(pending.Task), null);
+            _asking = asking = (text, create, KeyAsync(text, create));
+        }
         try { return Try(() => Wait(asking.Task), null); }
         finally { if (asking.Task.IsCompleted && _asking?.Task == asking.Task) _asking = null; }
     }

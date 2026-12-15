@@ -27,6 +27,9 @@ public partial class MainWindow
     /// TCP test of the RDP port, at most 16 at a time. Runs from the UI thread, so results are set there. Hosts behind an
     /// RD Gateway are not probed: they are usually not reachable directly, and would always look offline.
     /// </summary>
+    // Reached through another server (a gateway, an SSH connection): not from this PC, so it is not asked here.
+    bool NotProbed(Connection c) => !string.IsNullOrWhiteSpace(Store.Resolve(c).Options.Gateway) || c.SshJumpId != null;
+
     async Task ProbeAsync(IEnumerable<Connection>? only = null)
     {
         _ = RefreshVmStatesAsync(only);
@@ -47,8 +50,7 @@ public partial class MainWindow
             using var gate = new SemaphoreSlim(16);
             await Task.WhenAll((only ?? Store.Data.Connections).ToList().Select(async c =>
             {
-                // Reached through another server (a gateway, an SSH connection): not from this PC, so it is not asked here.
-                if (!string.IsNullOrWhiteSpace(Store.Resolve(c).Options.Gateway) || c.SshJumpId != null)
+                if (NotProbed(c))
                 {
                     c.Online = null;
                     return;

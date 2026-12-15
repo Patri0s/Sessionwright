@@ -92,7 +92,7 @@ public partial class MainWindow
         var next = siblings.ElementAtOrDefault(index + 1) ?? siblings.ElementAtOrDefault(index - 1) ?? Store.Parent(n);
         Store.Delete(n);
         Refresh(tree: false);
-        RebuildTree(next);
+        RebuildTree(next, keepFilter: true); // its group may be hidden now, its last match gone
         OfferUndo(removed, deleted);
     }
 }

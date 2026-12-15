@@ -158,7 +158,8 @@ public partial class MainWindow : FluentWindow
     }
 
     // BuildTree regenerates every TreeViewItem, which drops the selection, keyboard focus and scroll position.
-    void RebuildTree(Node? select = null)
+    /// <param name="keepFilter">For a neighbour selected after a delete: a node the filter hides is not selected, the filter stays.</param>
+    void RebuildTree(Node? select = null, bool keepFilter = false)
     {
         var selected = select ?? Tree.SelectedItem;
         var hadFocus = Tree.IsKeyboardFocusWithin;
@@ -166,7 +167,7 @@ public partial class MainWindow : FluentWindow
         var offset = viewer?.VerticalOffset ?? 0;
         Store.BuildTree();
         // A node just added, moved or edited that the filter would hide: the filter goes, rather than the node seeming lost.
-        if (select != null && _treeFilter != "" && !AllNodes().Contains(select))
+        if (select != null && !keepFilter && _treeFilter != "" && !AllNodes().Contains(select))
         {
             SetTreeFilter("");
             Store.BuildTree();
@@ -487,7 +488,8 @@ public partial class MainWindow : FluentWindow
         _treeFilter = filter;
         Store.TreeFilter = filter switch
         {
-            "Reachable" => c => c.Online == true,
+            // Behind a gateway or an SSH connection it is not checked from here, so it is not left out for that.
+            "Reachable" => c => c.Online == true || NotProbed(c),
             "Open" => c => c.IsOpen,
             _ => null,
         };
