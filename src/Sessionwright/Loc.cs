@@ -324,6 +324,7 @@ public static class Loc
         ["ThemeSystem"] = ("Same as Windows", "Jak w systemie Windows"),
         ["ThemeLight"] = ("Light", "Jasny"),
         ["ThemeDark"] = ("Dark", "Ciemny"),
+        ["CompactList"] = ("Compact connection list (one line per connection, the address on hover)", "Kompaktowa lista połączeń (jeden wiersz na połączenie, adres po najechaniu)"),
         ["UseSystemAccent"] = ("Use the Windows accent color (buttons, selection, icons)", "Używaj koloru akcentu Windows (przyciski, zaznaczenie, ikony)"),
         ["Behavior"] = ("Behavior", "Działanie"),
         ["SkipSessionConfirmations"] = ("Disconnect and sign out without asking", "Rozłączaj i wylogowuj bez pytania o potwierdzenie"),

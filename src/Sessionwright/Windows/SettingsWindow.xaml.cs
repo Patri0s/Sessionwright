@@ -24,6 +24,7 @@ public partial class SettingsWindow : FluentWindow
         ProbeBox.IsChecked = Settings.ProbeHosts;
         CertificateBox.IsChecked = Settings.SkipCertificateWarning;
         AccentBox.IsChecked = Settings.UseSystemAccent;
+        CompactBox.IsChecked = Settings.CompactList;
         SkipConfirmBox.IsChecked = Settings.SkipSessionConfirmations;
         // The terminal: the size the user may have set with Ctrl and the wheel is among the choices too.
         TermSizeBox.ItemsSource = new[] { 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24 }.Append(Settings.TerminalFontSize ?? 14).Distinct().Order()
@@ -272,6 +273,7 @@ public partial class SettingsWindow : FluentWindow
         Settings.ProbeHosts = ProbeBox.IsChecked == true;
         Settings.SkipCertificateWarning = CertificateBox.IsChecked == true;
         Settings.UseSystemAccent = AccentBox.IsChecked == true;
+        Settings.CompactList = CompactBox.IsChecked == true;
         Settings.SkipSessionConfirmations = SkipConfirmBox.IsChecked == true;
         Settings.TerminalFontSize = Choice.Get(TermSizeBox) is int size && size != 14 ? size : null;
         Settings.TerminalCursor = Choice.Get(TermCursorBox) is string cursor && cursor != "bar" ? cursor : null;
@@ -286,6 +288,7 @@ public partial class SettingsWindow : FluentWindow
         Settings.AzureAccounts = [.. _azure];
         if (!TrySave()) return;
         if (themeChanged && Owner != null) App.ApplyTheme(Owner);
+        if (Owner is MainWindow main) main.CompactList = Settings.CompactList;
         foreach (var terminal in App.Sessions.Terminals) terminal.SendTheme(); // open terminals take the size and the cursor at once
 
         if (!languageChanged) return;

@@ -120,6 +120,7 @@
                                 <TextBlock Text="{l:L Theme}" Style="{StaticResource FieldLabel}" />
                                 <ComboBox x:Name="ThemeBox" AutomationProperties.Name="{l:L Theme}" />
                                 <CheckBox x:Name="AccentBox" Content="{l:L UseSystemAccent}" Margin="0,12,0,0" />
+                                <CheckBox x:Name="CompactBox" Content="{l:L CompactList}" Margin="0,8,0,0" />
                             </StackPanel>
                         </Border>
                         <TextBlock Text="{l:L Behavior}" Style="{StaticResource CardTitle}" />

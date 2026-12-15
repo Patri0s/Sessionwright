@@ -82,6 +82,16 @@ public partial class MainWindow
         set => SetValue(ShowFavoriteNumbersProperty, value);
     }
 
+    // The rows' triggers read it: a change in the settings shows at once.
+    public static readonly DependencyProperty CompactListProperty =
+        DependencyProperty.Register(nameof(CompactList), typeof(bool), typeof(MainWindow), new PropertyMetadata(false));
+
+    public bool CompactList
+    {
+        get => (bool)GetValue(CompactListProperty);
+        set => SetValue(CompactListProperty, value);
+    }
+
     void UpdateFavoriteNumbers() => ShowFavoriteNumbers = IsActive && Keyboard.Modifiers == ModifierKeys.Control;
 
     // ---------- Favorites: their own order by dragging, and connections dragged in from the tree ----------

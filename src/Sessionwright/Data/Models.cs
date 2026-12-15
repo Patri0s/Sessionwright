@@ -346,6 +346,9 @@ public class AppSettings
     public MasterProtection? Master { get; set; }
     /// <summary>The accent (buttons, selection, icons) follows Windows; off: the blue of the app icon.</summary>
     public bool UseSystemAccent { get; set; } = true;
+    /// <summary>The connection list shows one line per row, without the address under the name, and lower rows.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CompactList { get; set; }
     public List<AzureAccount> AzureAccounts { get; set; } = [];
     /// <summary>Started with Windows into the tray; closing the window keeps it running (auto-start of VMs, quick connect).</summary>
     public bool RunInTray { get; set; }

@@ -41,6 +41,7 @@ public partial class MainWindow : FluentWindow
     {
         InitializeComponent();
         DataContext = this;
+        CompactList = Store.Data.Settings.CompactList;
         RestorePlacement();
         Sessions.Open.CollectionChanged += (_, _) =>
         {

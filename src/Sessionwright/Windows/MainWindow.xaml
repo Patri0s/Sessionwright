@@ -39,7 +39,24 @@
                 <DataTrigger Binding="{Binding Name}" Value="">
                     <Setter Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
+                <!-- The compact list: on hover only -->
+                <DataTrigger Binding="{Binding CompactList, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
             </Style.Triggers>
+        </Style>
+
+        <!-- A row's breathing room; none in the compact list -->
+        <Style x:Key="RowGrid" TargetType="Grid">
+            <Setter Property="Margin" Value="0,2" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding CompactList, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                    <Setter Property="Margin" Value="0" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="GroupRowGrid" TargetType="Grid" BasedOn="{StaticResource RowGrid}">
+            <Setter Property="Margin" Value="0,3" />
         </Style>
 
         <!-- Environment color strip; hidden when the node has none -->
@@ -126,7 +143,7 @@
         </Style>
 
         <HierarchicalDataTemplate DataType="{x:Type l:Group}" ItemsSource="{Binding Children}">
-            <Grid Margin="0,3">
+            <Grid Style="{StaticResource GroupRowGrid}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -155,7 +172,7 @@
         </HierarchicalDataTemplate>
 
         <DataTemplate DataType="{x:Type l:Connection}">
-            <Grid Margin="0,2">
+            <Grid Style="{StaticResource RowGrid}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -218,6 +235,9 @@
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding Name}" Value="">
+                                            <Setter Property="ToolTip" Value="{StaticResource AddressTip}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding CompactList, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
                                             <Setter Property="ToolTip" Value="{StaticResource AddressTip}" />
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -424,6 +444,11 @@
                                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                         <Setter Property="Padding" Value="12,3,5,3" /> <!-- right: the dots in one column with the tree's -->
                                         <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CompactList, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                <Setter Property="Padding" Value="12,1,5,1" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
                                     </Style>
                                 </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
