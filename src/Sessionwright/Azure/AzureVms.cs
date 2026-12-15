@@ -126,10 +126,13 @@ static class AzureVms
     public static async Task ReauthenticateAsync(AzureAccount account, string? tenant = null, IntPtr parent = default, CancellationToken cancel = default)
     {
         tenant ??= account.TenantId;
-        // A credential of its own: the tokens land in the shared cache, the background credential keeps its record.
+        // A credential of its own: the tokens land in the shared cache.
         var options = Options(null, tenant, parent);
         options.LoginHint = account.Username;
         await new InteractiveBrowserCredential(options).AuthenticateAsync(new TokenRequestContext(Scope, tenantId: tenant), cancel);
+        // The background credential is built anew from the record, as after a restart: the one kept since it first failed
+        // could go on failing with the new sign-in in the cache, asking for it again on every connection.
+        Forget(account);
     }
 
     public static void Forget(AzureAccount account) => Credentials.Remove(account.Username);

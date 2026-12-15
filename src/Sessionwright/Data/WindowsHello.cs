@@ -19,18 +19,30 @@ static class WindowsHello
     /// <summary>Hello is set up for this account (a PIN at least).</summary>
     public static bool Available => _available ??= Try(() => Wait(KeyCredentialManager.IsSupportedAsync()), false);
 
+    static (byte[] Text, Task<byte[]?> Task)? _asking;
+
     /// <summary>The key for <paramref name="text"/>, after Hello's prompt; null when cancelled or Hello failed.</summary>
-    public static byte[]? Key(byte[] text, bool create) => Try(() =>
+    public static byte[]? Key(byte[] text, bool create)
     {
-        var opened = Wait(KeyCredentialManager.OpenAsync(Name));
+        // The wait below keeps the dispatcher running, so a connection reading a sealed password can ask again while the
+        // prompt is up. A second request of its own failed at once and showed the master password over the fingerprint:
+        // it waits for the prompt that is up instead.
+        if (_asking is not { } asking || !asking.Text.AsSpan().SequenceEqual(text)) _asking = asking = (text, KeyAsync(text, create));
+        try { return Try(() => Wait(asking.Task), null); }
+        finally { if (asking.Task.IsCompleted && _asking?.Task == asking.Task) _asking = null; }
+    }
+
+    static async Task<byte[]?> KeyAsync(byte[] text, bool create)
+    {
+        var opened = await KeyCredentialManager.OpenAsync(Name);
         if (opened.Status == KeyCredentialStatus.NotFound && create)
-            opened = Wait(KeyCredentialManager.RequestCreateAsync(Name, KeyCredentialCreationOption.FailIfExists));
+            opened = await KeyCredentialManager.RequestCreateAsync(Name, KeyCredentialCreationOption.FailIfExists);
         if (opened.Status != KeyCredentialStatus.Success)
         {
             Log.Info($"Windows Hello: {opened.Status}");
             return null;
         }
-        var signed = Wait(opened.Credential.RequestSignAsync(CryptographicBuffer.CreateFromByteArray(text)));
+        var signed = await opened.Credential.RequestSignAsync(CryptographicBuffer.CreateFromByteArray(text));
         if (signed.Status != KeyCredentialStatus.Success)
         {
             Log.Info($"Windows Hello: {signed.Status}");
@@ -38,7 +50,7 @@ static class WindowsHello
         }
         CryptographicBuffer.CopyToByteArray(signed.Result, out var signature);
         return SHA256.HashData(signature);
-    }, null);
+    }
 
     /// <summary>Sessionwright's key pair out of Hello (uninstalling with the data).</summary>
     public static void Delete() => Try(() => Wait(KeyCredentialManager.DeleteAsync(Name).AsTask().ContinueWith(_ => true)), false);
