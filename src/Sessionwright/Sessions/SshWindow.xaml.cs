@@ -453,7 +453,7 @@ public partial class SshWindow : FluentWindow, IConnecting
     }
 
     (string? User, string? Domain, byte[]? Password) IConnecting.SignIn =>
-        App.Store.Resolve(Connection).Credential is { } credential ? (credential.User, credential.Domain, credential.Secret) : (null, null, null);
+        App.Store.Resolve(Connection).Credential is { } credential ? (credential.User, credential.Domain, Store.TrySecretOf(credential)) : (null, null, null);
 
     // ---------- ssh ----------
 
@@ -724,20 +724,20 @@ public partial class SshWindow : FluentWindow, IConnecting
         // The connection gone through asks for its password: its own saved one, once, and for its own account.
         if (Jump is { } via && !own && !_jumpPasswordGiven && Ssh.AsksPasswordOf(question, via.Host)
             && (UserOf(via) is not { Length: > 0 } viaUser || Ssh.AsksAbout(question, viaUser))
-            && App.Store.Resolve(via).Credential?.Secret is { } viaSecret)
+            && App.Store.Resolve(via).Credential is { HasPassword: true } viaCredential)
         {
             _jumpPasswordGiven = true;
-            try { return Store.Unprotect(viaSecret); }
+            try { return Store.Unprotect(Store.SecretOf(viaCredential)!); }
             catch (System.Security.Cryptography.CryptographicException ex)
             {
                 Log.Info($"{Connection.Title}: the saved password of the connection gone through could not be used ({ex.GetType().Name})");
             }
         }
         var credential = App.Store.Resolve(Connection).Credential;
-        if (own && !_passwordGiven && !_savedRefused && credential?.Secret is { } secret)
+        if (own && !_passwordGiven && !_savedRefused && credential is { HasPassword: true })
         {
             _passwordGiven = true;
-            try { return Store.Unprotect(secret); }
+            try { return Store.Unprotect(Store.SecretOf(credential)!); }
             catch (System.Security.Cryptography.CryptographicException ex) // not readable here, or the master password declined: asked for
             {
                 Log.Info($"{Connection.Title}: the saved password could not be used ({ex.GetType().Name})");

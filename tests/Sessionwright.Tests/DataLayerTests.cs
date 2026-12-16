@@ -338,6 +338,23 @@ public class DataLayerTests : IDisposable
         Assert.True(store.Warnings.Count >= 5);
     }
 
+    // A file names the host; were it to name the vault too, the user's Azure account would fetch a password for it.
+    [Fact]
+    public void Import_NeverTakesAKeyVaultAddress()
+    {
+        var source = Store.Load(Path.Combine(_dir, "source.json"));
+        var credential = new Credential { Name = "Admin", User = "admin" };
+        source.Data.Credentials.Add(credential);
+        source.Data.Connections.Add(new Connection { Host = "srv.example.test", CredentialId = credential.Id });
+        var file = System.Text.Json.Nodes.JsonNode.Parse(Importer.Export(source))!;
+        file["Credentials"]![0]!["VaultSecret"] = "https://other.vault.azure.net/secrets/admin";
+
+        var target = Store.Load(DataFile);
+        Importer.ImportSessionwright(target, file.ToJsonString(), null);
+        var imported = Assert.Single(target.Data.Credentials);
+        Assert.Equal(("admin", (string?)null), (imported.User, imported.VaultSecret));
+    }
+
     [Fact]
     public void Export_RoundTrip_KeepsOrderAndPlans_ButNotWhatThisPcWasDoingWithTheVm()
     {

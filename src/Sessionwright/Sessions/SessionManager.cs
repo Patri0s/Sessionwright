@@ -348,7 +348,7 @@ public sealed class SessionManager
     (string? User, string? Domain, string? Password) VpnSignIn(IConnecting s, BeforeConnect before)
     {
         var (user, domain, secret) = before.VpnCredentialId is { } id && Store.Data.Credentials.FirstOrDefault(x => x.Id == id) is { } own
-            ? (own.User, own.Domain, own.Secret) : s.SignIn;
+            ? (own.User, own.Domain, Store.TrySecretOf(own)) : s.SignIn;
         try { return (user, domain, secret == null ? null : Store.Unprotect(secret)); }
         catch (System.Security.Cryptography.CryptographicException) { return (user, domain, null); }
     }
@@ -537,19 +537,22 @@ public sealed class SessionManager
         string? user = credential?.User, domain = credential?.Domain;
         byte[]? password = null;
         var unreadable = false;
+        string? error = null;
 
-        if (!askCredentials && credential?.Secret is { } secret)
+        if (!askCredentials && credential is { HasPassword: true })
         {
             try
             {
+                var secret = Store.SecretOf(credential)!; // a vault's is read now
                 var plain = Store.Unprotect(secret); // readable for this Windows account (not a file copied from another one)
                 // The session keeps it protected, and under DPAPI: its reconnects must not wait for the master password.
                 password = MasterPassword.IsSealed(secret) ? Store.Protect(plain) : secret;
             }
             catch (MasterLockedException) { return null; } // the master password was not entered: no connection
-            catch (CryptographicException)
+            catch (CryptographicException ex)
             {
                 askCredentials = unreadable = true;
+                if (credential.VaultSecret != null) error = ex.Message; // why the vault said no, not "another Windows account"
             }
         }
         else askCredentials = true;
@@ -557,7 +560,7 @@ public sealed class SessionManager
         var treeChanged = false;
         if (askCredentials)
         {
-            var dlg = new CredentialPrompt(c, credential, stored, unreadable) { Owner = owner is { IsVisible: true } ? owner : null };
+            var dlg = new CredentialPrompt(c, credential, stored, unreadable, error) { Owner = owner is { IsVisible: true } ? owner : null };
             if (dlg.ShowDialog() != true) return null;
             (user, domain) = (dlg.User, dlg.Domain);
             password = string.IsNullOrEmpty(dlg.Password) ? null : Store.Protect(dlg.Password);

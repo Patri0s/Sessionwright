@@ -5,6 +5,33 @@ using Xunit;
 
 public class AzureVmsTests
 {
+    // The address a token for Key Vault goes to: only a secret of a vault in Azure's public cloud, over https.
+    [Theory]
+    [InlineData("https://kv-dev.vault.azure.net/secrets/admin", true)]
+    [InlineData("https://kv-dev.vault.azure.net/secrets/admin/0123456789abcdef", true)]
+    [InlineData("https://KV-DEV.VAULT.AZURE.NET/Secrets/admin/", true)]
+    [InlineData("http://kv-dev.vault.azure.net/secrets/admin", false)]
+    [InlineData("https://kv-dev.vault.azure.net:8443/secrets/admin", false)]
+    [InlineData("https://kv-dev.vault.azure.net.example.test/secrets/admin", false)]
+    [InlineData("https://user@kv-dev.vault.azure.net/secrets/admin", false)]
+    [InlineData("https://kv-dev.vault.azure.net/keys/admin", false)]
+    [InlineData("https://kv-dev.vault.azure.net/secrets/", false)]
+    [InlineData("https://kv-dev.vault.azure.net/secrets/admin?api-version=1", false)]
+    [InlineData("https://kv-dev.vault.azure.net/secrets/a/b/c", false)]
+    [InlineData("kv-dev", false)]
+    [InlineData(null, false)]
+    public void KnowsAKeyVaultSecretAddress(string? address, bool valid) => Assert.Equal(valid, AzureVms.IsVaultSecret(address));
+
+    // The vault's answer without a token names its tenant: the token is asked for there, not in the account's home.
+    [Fact]
+    public void ReadsTheVaultsTenantFromItsChallenge()
+    {
+        Assert.Equal("72f988bf-86f1-41af-91ab-2d7cd011db47", AzureVms.VaultTenant(
+            """Bearer authorization="https://login.microsoftonline.com/72f988bf-86f1-41af-91ab-2d7cd011db47", resource="https://vault.azure.net" """));
+        Assert.Null(AzureVms.VaultTenant("Bearer realm=\"x\""));
+        Assert.Null(AzureVms.VaultTenant(null));
+    }
+
     // A region's code and the name Azure shows for it, from the subscription's locations.
     [Fact]
     public void ReadsRegionNames()

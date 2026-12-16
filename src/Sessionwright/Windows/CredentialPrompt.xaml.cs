@@ -17,11 +17,15 @@ public partial class CredentialPrompt : FluentWindow
 
     readonly Credential? _unreadable;
     bool _saveByDefault;
+    bool _inVault;
+    readonly string? _error;
 
     /// <param name="secretUnreadable">The preselected credential's password could not be decrypted (DPAPI, other account):
     /// say so and offer to save the one typed now in its place.</param>
-    public CredentialPrompt(Connection connection, Credential? preselected, bool connectionIsStored, bool secretUnreadable = false)
+    /// <param name="error">Why it could not be read, when that is not the usual (a vault that said no).</param>
+    public CredentialPrompt(Connection connection, Credential? preselected, bool connectionIsStored, bool secretUnreadable = false, string? error = null)
     {
+        _error = error;
         InitializeComponent();
         Native.HideUntilRendered(this);
         Title = Bar.Title = Loc.Format("ConnectToTitle", connection.Title);
@@ -53,10 +57,12 @@ public partial class CredentialPrompt : FluentWindow
         UserBox.IsEnabled = c == null || string.IsNullOrEmpty(c.User);
         UserBox.Text = c?.FullUser ?? ""; // DOMAIN\user in the one box: a second box for the domain said the same thing twice
         PasswordBox.Password = "";
-        PasswordBox.PlaceholderText = c?.Secret != null && !unreadable ? Loc.Get("SavedPassword") : "";
+        PasswordBox.PlaceholderText = c?.HasPassword == true && !unreadable ? Loc.Get("SavedPassword") : "";
         SaveCredentialBox.Content = Loc.Get(c == null ? "SaveToLibrary" : "SavePasswordInCredential");
-        _saveByDefault = c != null && (c.Secret == null || unreadable);
-        ErrorText.Text = unreadable ? Loc.Get("SecretUnreadableHint") : "";
+        // A vault's credential keeps its password in the vault: one typed here is for this connect only.
+        _inVault = c?.VaultSecret != null;
+        _saveByDefault = c != null && !_inVault && (c.Secret == null || unreadable);
+        ErrorText.Text = unreadable ? _error ?? Loc.Get("SecretUnreadableHint") : "";
         UpdateSaveBox();
     }
 
@@ -65,7 +71,7 @@ public partial class CredentialPrompt : FluentWindow
     {
         var empty = PasswordBox.Password.Length == 0;
         if (empty || !SaveCredentialBox.IsEnabled) SaveCredentialBox.IsChecked = !empty && _saveByDefault;
-        SaveCredentialBox.IsEnabled = !empty;
+        SaveCredentialBox.IsEnabled = !empty && !_inVault;
     }
 
     void Ok_Click(object sender, RoutedEventArgs e)
@@ -81,13 +87,13 @@ public partial class CredentialPrompt : FluentWindow
             ErrorText.Text = Loc.Get("UserRequired");
             return;
         }
-        if (Password.Length == 0 && Credential?.Secret is { } secret)
+        if (Password.Length == 0 && Credential is { HasPassword: true } saved)
         {
-            try { Password = Store.Unprotect(secret); }
-            catch (CryptographicException)
+            try { Password = Store.Unprotect(Store.SecretOf(saved)!); }
+            catch (CryptographicException ex)
             {
                 PasswordBox.Focus();
-                ErrorText.Text = Loc.Get("SecretUnreadable");
+                ErrorText.Text = saved.VaultSecret != null ? ex.Message : Loc.Get("SecretUnreadable");
                 return;
             }
         }

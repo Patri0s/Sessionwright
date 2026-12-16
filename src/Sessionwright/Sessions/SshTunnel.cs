@@ -148,8 +148,8 @@ sealed class SshTunnel : IDisposable
 
     static string? Saved(Connection c)
     {
-        if (App.Store.Resolve(c).Credential?.Secret is not { } secret) return null;
-        try { return Store.Unprotect(secret); }
+        if (App.Store.Resolve(c).Credential is not { HasPassword: true } credential) return null;
+        try { return Store.Unprotect(Store.SecretOf(credential)!); }
         catch (System.Security.Cryptography.CryptographicException ex)
         {
             Log.Info($"{c.Title}: the saved password could not be used for the tunnel ({ex.GetType().Name})");

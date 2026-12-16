@@ -335,6 +335,14 @@ public partial class Credential : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(FullUser))] private string? _domain;
     /// <summary>Password encrypted with DPAPI (current Windows user).</summary>
     public byte[]? Secret { get; set; }
+    /// <summary>
+    /// The password is read from this Azure Key Vault secret at each use instead (see <see cref="Store.SecretOf"/>); null =
+    /// none. Never taken from an imported file: the file would choose both the host and whose password it gets.
+    /// </summary>
+    [ObservableProperty] private string? _vaultSecret;
+
+    /// <summary>It gives a password without asking: a saved one or one in a vault.</summary>
+    [JsonIgnore] public bool HasPassword => Secret != null || VaultSecret != null;
 
     [JsonIgnore] public string FullUser => string.IsNullOrEmpty(Domain) ? User : $@"{Domain}\{User}";
     public override string ToString() => $"{Name} ({FullUser})";

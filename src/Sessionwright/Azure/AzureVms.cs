@@ -145,11 +145,11 @@ static class AzureVms
         return Credentials[account.Username] = new InteractiveBrowserCredential(Options(record, account.TenantId));
     }
 
-    static async Task<string> TokenAsync(AzureAccount account, string? tenant, CancellationToken cancel)
+    static async Task<string> TokenAsync(AzureAccount account, string? tenant, CancellationToken cancel, string[]? scope = null)
     {
         try
         {
-            return (await Credential(account).GetTokenAsync(new TokenRequestContext(Scope, tenantId: tenant), cancel)).Token;
+            return (await Credential(account).GetTokenAsync(new TokenRequestContext(scope ?? Scope, tenantId: tenant), cancel)).Token;
         }
         catch (AuthenticationRequiredException ex) { throw new AzureSignInRequiredException(account.Username, ex); }
         catch (AuthenticationFailedException ex) { throw new AzureSignInRequiredException(account.Username, ex); }
@@ -182,6 +182,68 @@ static class AzureVms
     {
         using var response = await RawAsync(method, account, tenant, url, cancel, content);
         return await ReadAsync(response, cancel);
+    }
+
+    // ---------- Key Vault: a credential's password kept in a vault instead of in data.json ----------
+
+    static readonly string[] VaultScope = ["https://vault.azure.net/.default"];
+
+    /// <summary>
+    /// The address of a Key Vault secret, the only kind a token is sent to: https on a vault of Azure's public cloud,
+    /// "https://name.vault.azure.net/secrets/name", optionally with a version after it.
+    /// </summary>
+    public static bool IsVaultSecret(string? address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && u.IsDefaultPort && u.UserInfo == ""
+        && u.Host.EndsWith(".vault.azure.net", StringComparison.OrdinalIgnoreCase) && u.Query == "" && u.Fragment == ""
+        && u.AbsolutePath.TrimEnd('/').Split('/') is ["", var secrets, { Length: > 0 }, ..] path && path.Length <= 4
+        && secrets.Equals("secrets", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The tenant a vault names in its answer to a request without a token (authorization="https://login.../tenant").</summary>
+    internal static string? VaultTenant(string? challenge) =>
+        challenge is null ? null
+        : System.Text.RegularExpressions.Regex.Match(challenge, @"authorization(?:_uri)?=""https://[^/""]+/([^/""]+)""",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase) is { Success: true } m ? m.Groups[1].Value : null;
+
+    /// <summary>The secret's value, read with the first signed-in account the vault lets in.</summary>
+    public static async Task<string> VaultSecretAsync(string address, CancellationToken cancel = default)
+    {
+        if (!IsVaultSecret(address)) throw new InvalidOperationException(Loc.Get("VaultSecretInvalid"));
+        if (Accounts.Count == 0) throw new InvalidOperationException(Loc.Get("VaultNoAccount"));
+        var url = address.TrimEnd('/') + "?api-version=7.4";
+        string? tenant;
+        using (var probe = await Http.GetAsync(url, cancel))
+            tenant = VaultTenant(probe.Headers.WwwAuthenticate.ToString());
+        Exception? last = null;
+        foreach (var account in Accounts.ToList())
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await TokenAsync(account, tenant ?? account.TenantId, cancel, VaultScope));
+                using var response = await Http.SendAsync(request, cancel);
+                using var json = await ReadAsync(response, cancel);
+                return json.RootElement.GetProperty("value").GetString() ?? "";
+            }
+            // Another account may be the one with access (a vault in another tenant, a role of one account only).
+            catch (Exception ex) when (ex is HttpRequestException or AzureSignInRequiredException) { last = ex; }
+        }
+        throw last!;
+    }
+
+    /// <summary>
+    /// <see cref="VaultSecretAsync"/> for the places that read a saved password where they cannot wait asynchronously.
+    /// Failing, it says why as a <see cref="System.Security.Cryptography.CryptographicException"/>, which they already
+    /// take as a password that cannot be read.
+    /// </summary>
+    public static string VaultSecret(string address)
+    {
+        try { return Pump.Wait(VaultSecretAsync(address)); }
+        catch (Exception ex) when (ex is HttpRequestException or AzureSignInRequiredException or InvalidOperationException
+                                       or TaskCanceledException or JsonException or KeyNotFoundException)
+        {
+            Log.Info($"Key Vault: {ex.Message}");
+            throw new System.Security.Cryptography.CryptographicException(Loc.Format("VaultReadFailed", ex.Message), ex);
+        }
     }
 
     /// <summary>

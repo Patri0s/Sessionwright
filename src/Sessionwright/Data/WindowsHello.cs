@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Windows.Threading;
 using Windows.Foundation;
 using Windows.Security.Credentials;
 using Windows.Security.Cryptography;
@@ -70,14 +69,5 @@ static class WindowsHello
     static T Wait<T>(IAsyncOperation<T> op) => Wait(op.AsTask());
 
     // Hello's prompt is its own window: this one keeps painting while it is up, as under a dialog.
-    static T Wait<T>(Task<T> task)
-    {
-        if (!task.IsCompleted)
-        {
-            var frame = new DispatcherFrame();
-            task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
-            Dispatcher.PushFrame(frame);
-        }
-        return task.GetAwaiter().GetResult();
-    }
+    static T Wait<T>(Task<T> task) => Pump.Wait(task);
 }

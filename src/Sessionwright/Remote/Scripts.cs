@@ -120,9 +120,9 @@ static class Scripts
     {
         if (c.AzureVm != null || App.Store.Resolve(c).Credential is not { } credential) return (null, null);
         // An account to use, but no password to use it with: said, instead of running as this Windows user unseen.
-        if (credential.Secret is not { } secret)
+        if (!credential.HasPassword)
             throw new InvalidOperationException(Loc.Format("ScriptNoPassword", credential.FullUser));
-        return (credential.FullUser, Store.Unprotect(secret));
+        return (credential.FullUser, Store.Unprotect(Store.SecretOf(credential)!));
     }
 
     /// <summary>Its sign-in needs the master password, which is not entered.</summary>

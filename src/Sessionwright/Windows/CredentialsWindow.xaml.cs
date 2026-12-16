@@ -32,6 +32,13 @@ public partial class CredentialsWindow : FluentWindow
     void Commit(Credential c)
     {
         if (PasswordBox.Password.Length > 0) c.SetPassword(PasswordBox.Password);
+        // An address typed: the password comes from there, so none is kept here beside it.
+        if (string.IsNullOrWhiteSpace(c.VaultSecret)) c.VaultSecret = null;
+        else
+        {
+            c.VaultSecret = c.VaultSecret.Trim();
+            c.Secret = null;
+        }
         if (string.IsNullOrWhiteSpace(c.Name)) c.Name = string.IsNullOrWhiteSpace(c.User) ? Loc.Get("NewCredential") : c.User;
     }
 
@@ -39,7 +46,7 @@ public partial class CredentialsWindow : FluentWindow
     void RemoveEmpty()
     {
         foreach (var c in Credentials.Where(c => (string.IsNullOrWhiteSpace(c.Name) || c.Name == Loc.Get("NewCredential"))
-                                                 && string.IsNullOrWhiteSpace(c.User) && c.Secret == null && Usage(c) == 0).ToList())
+                                                 && string.IsNullOrWhiteSpace(c.User) && !c.HasPassword && Usage(c) == 0).ToList())
             Credentials.Remove(c);
     }
 
@@ -72,7 +79,8 @@ public partial class CredentialsWindow : FluentWindow
         // A stored password is never shown: the box says it is there, and a button takes it away.
         PasswordBox.PlaceholderText = Current?.Secret != null ? Loc.Get("PasswordKept") : "";
         RemovePasswordButton.Visibility = Current?.Secret != null ? Visibility.Visible : Visibility.Collapsed;
-        PasswordState.Text = Current == null ? "" : Loc.Get(Current.Secret != null ? "PasswordStored" : "PasswordNotStored");
+        UpdateVaultState();
+        if (Current?.VaultSecret is { } address && !AzureVms.IsVaultSecret(address)) VaultState.Text = Loc.Get("VaultSecretInvalid");
         UsageText.Text = Current == null ? "" : Loc.Format("UsedBy", Usage(Current));
         // What protects the passwords now: Windows for this account, or the user's master password.
         ProtectionNote.Text = Loc.Get(App.Store.Data.Settings.Master != null ? "MasterNote" : "DpapiNote");
@@ -116,6 +124,49 @@ public partial class CredentialsWindow : FluentWindow
         c.SetPassword(PasswordBox.Password);
         Save();
         UpdateForm();
+    }
+
+    // Typed in place: the form follows (the password box, what is said about it); saved when the box is left.
+    void VaultBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (Current is { } && VaultBox.IsKeyboardFocusWithin) UpdateVaultState();
+    }
+
+    // With a vault the password box is not used: what is typed there would not be what connects.
+    void UpdateVaultState()
+    {
+        var vault = !string.IsNullOrWhiteSpace(Current?.VaultSecret);
+        PasswordBox.IsEnabled = !vault;
+        VaultCheckButton.IsEnabled = vault;
+        VaultState.Text = "";
+        PasswordState.Text = Current == null ? "" : Loc.Get(vault ? "PasswordInVault" : Current.Secret != null ? "PasswordStored" : "PasswordNotStored");
+    }
+
+    void VaultBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (Current is not { } c) return;
+        Commit(c);
+        Save();
+        UpdateForm();
+    }
+
+    // Read once now, with the signed-in Azure accounts: a missing role or a typo shows here, not at connect time.
+    async void VaultCheck_Click(object sender, RoutedEventArgs e)
+    {
+        if (Current is not { VaultSecret: { } address }) return;
+        VaultCheckButton.IsEnabled = false;
+        VaultState.Text = "…";
+        try
+        {
+            await AzureVms.VaultSecretAsync(address.Trim());
+            VaultState.Text = Loc.Get("VaultCheckOk");
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or AzureSignInRequiredException or InvalidOperationException
+                                       or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException)
+        {
+            VaultState.Text = Loc.Format("VaultReadFailed", ex.Message);
+        }
+        finally { VaultCheckButton.IsEnabled = true; }
     }
 
     // Without a stored password Sessionwright asks for it on every connection.
