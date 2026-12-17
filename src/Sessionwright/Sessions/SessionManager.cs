@@ -532,6 +532,20 @@ public sealed class SessionManager
     /// <summary>The connection's credential and settings; asks for credentials when none (or an unusable one) is stored.</summary>
     Resolved? Resolve(Window? owner, Connection c, bool askCredentials)
     {
+        // Reading a password manager lets the window take input meanwhile: a second double-click waits for this one.
+        if (!_resolving.Add(c))
+        {
+            System.Media.SystemSounds.Beep.Play(); // heard, not lost: the first one is still reading the password
+            return null;
+        }
+        try { return ResolveOnce(owner, c, askCredentials); }
+        finally { _resolving.Remove(c); }
+    }
+
+    readonly HashSet<Connection> _resolving = [];
+
+    Resolved? ResolveOnce(Window? owner, Connection c, bool askCredentials)
+    {
         var stored = Store.Data.Connections.Contains(c);
         var (credential, options) = Store.Resolve(c);
         string? user = credential?.User, domain = credential?.Domain;

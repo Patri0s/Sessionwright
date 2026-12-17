@@ -160,7 +160,10 @@ public partial class MainWindow
         try
         {
             File.WriteAllText(dlg.FileName, Importer.Export(Store, password));
-            Dialog.Show(this, Loc.Format(password != null ? "ExportDoneWithPasswords" : "ExportDone", Store.Data.Connections.Count, dlg.FileName));
+            var done = Loc.Format(password != null ? "ExportDoneWithPasswords" : "ExportDone", Store.Data.Connections.Count, dlg.FileName);
+            // Left out on purpose (an imported file must not choose whose vault is read): said, not silently lost.
+            if (Store.Data.Credentials.Any(c => c.VaultSecret != null)) done += "\n\n" + Loc.Get("VaultLinksNotExported");
+            Dialog.Show(this, done);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

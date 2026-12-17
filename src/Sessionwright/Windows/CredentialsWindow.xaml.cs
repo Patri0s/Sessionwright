@@ -31,10 +31,9 @@ public partial class CredentialsWindow : FluentWindow
     // A typed password counts as it is (an empty box keeps the stored one); a credential always has a name.
     void Commit(Credential c)
     {
+        // A saved password stays when a password manager is chosen: going back to "Saved here" finds it again.
         c.VaultSecret = ExternalVaults.Compose(Source, VaultBox.Text, FileBox.Text);
-        // From a password manager: none is kept here beside it.
-        if (c.VaultSecret != null) c.Secret = null;
-        else if (PasswordBox.Password.Length > 0) c.SetPassword(PasswordBox.Password);
+        if (c.VaultSecret == null && PasswordBox.Password.Length > 0) c.SetPassword(PasswordBox.Password);
         if (string.IsNullOrWhiteSpace(c.Name)) c.Name = string.IsNullOrWhiteSpace(c.User) ? Loc.Get("NewCredential") : c.User;
     }
 
@@ -156,7 +155,7 @@ public partial class CredentialsWindow : FluentWindow
             VaultKind.None => Loc.Get(Current.Secret != null ? "PasswordStored" : "PasswordNotStored"),
             VaultKind.Azure => Loc.Get("PasswordInVault"),
             _ => Loc.Format("PasswordInManager", source),
-        };
+        } + (source != VaultKind.None && Current.Secret != null ? " " + Loc.Get("PasswordAlsoKept") : "");
     }
 
     void SourceBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -171,11 +170,13 @@ public partial class CredentialsWindow : FluentWindow
         if (Current is { } c) Save(c);
     }
 
+    // The form is not read back from the credential: a source and file chosen before the entry is typed stay chosen.
     void Save(Credential c)
     {
         Commit(c);
         Save();
-        UpdateForm();
+        UpdateVaultState();
+        if (Source == VaultKind.Azure && c.VaultSecret is { } address && !AzureVms.IsVaultSecret(address)) VaultState.Text = Loc.Get("VaultSecretInvalid");
     }
 
     void BrowseFile_Click(object sender, RoutedEventArgs e)
@@ -194,7 +195,7 @@ public partial class CredentialsWindow : FluentWindow
         VaultState.Text = "…";
         try
         {
-            ExternalVaults.Read(reference);
+            ExternalVaults.ReadProtected(reference, fresh: true); // what connects next reads this, not a minute-old copy
             VaultState.Text = Loc.Get("VaultCheckOk");
         }
         catch (System.Security.Cryptography.CryptographicException ex) { VaultState.Text = ex.Message; }

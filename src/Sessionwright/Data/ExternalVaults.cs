@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -41,8 +42,10 @@ static class ExternalVaults
         };
     }
 
-    static string? _bitwardenSession;
-    static readonly Dictionary<string, byte[]> KeePassKeys = new(StringComparer.OrdinalIgnoreCase); // under DPAPI
+    // Read from the workers of remote actions too (a sessions list of several hosts at once).
+    static volatile string? _bitwardenSession;
+    static readonly ConcurrentDictionary<string, byte[]> KeePassKeys = new(StringComparer.OrdinalIgnoreCase); // under DPAPI
+    static readonly ConcurrentDictionary<string, (byte[] Secret, DateTime At)> Recent = new();
 
     /// <summary>Reading it now would ask for a password (a vault not unlocked in this run).</summary>
     public static bool Locked(string? reference) => Parse(reference) switch
@@ -53,7 +56,19 @@ static class ExternalVaults
     };
 
     /// <summary>
-    /// The password the reference names. Failing, a CryptographicException that says why; the unlock prompt cancelled,
+    /// <see cref="Read"/> under DPAPI, reused for a minute: a sessions list of many hosts sharing the credential reads
+    /// the vault once, not once per host (a CLI start, a key derivation, a round trip to Azure each).
+    /// </summary>
+    public static byte[] ReadProtected(string reference, bool fresh = false)
+    {
+        if (!fresh && Recent.TryGetValue(reference, out var recent) && DateTime.UtcNow - recent.At < TimeSpan.FromMinutes(1)) return recent.Secret;
+        var secret = Store.Protect(Read(reference));
+        Recent[reference] = (secret, DateTime.UtcNow);
+        return secret;
+    }
+
+    /// <summary>
+    /// The password the reference names, read now. Failing, a CryptographicException that says why; the unlock prompt cancelled,
     /// a <see cref="MasterLockedException"/>.
     /// </summary>
     public static string Read(string reference) => Parse(reference) switch
@@ -71,6 +86,7 @@ static class ExternalVaults
             _bitwardenSession ??= UnlockBitwarden(exe, again);
             var (code, output, errors) = Run(exe, ["get", "password", item, "--nointeraction"], null, ("BW_SESSION", _bitwardenSession));
             if (code == 0) return output.TrimEnd('\r', '\n');
+            errors = Why(code, output, errors);
             // Locked meanwhile (bw lock, another unlock): once more with a new session.
             if (!again && errors.Contains("locked", StringComparison.OrdinalIgnoreCase))
             {
@@ -86,7 +102,7 @@ static class ExternalVaults
         string? error = again ? Loc.Get("VaultPasswordWrong") : null;
         while (true)
         {
-            var password = Ask(Loc.Get("BitwardenUnlock"), error) ?? throw new MasterLockedException(Loc.Get("VaultLocked"));
+            var password = Ask(Loc.Get("BitwardenUnlock"), error) ?? throw NotUnlocked();
             // Through the environment, not the command line: other programs of this account can read a command line.
             var (code, output, errors) = Run(exe, ["unlock", "--passwordenv", "SESSIONWRIGHT_BW", "--raw", "--nointeraction"], null,
                 ("SESSIONWRIGHT_BW", password));
@@ -95,8 +111,8 @@ static class ExternalVaults
                 Run(exe, ["sync", "--nointeraction"], null, ("BW_SESSION", session)); // fresh items; offline, the cached ones do
                 return session;
             }
-            if (errors.Contains("not logged in", StringComparison.OrdinalIgnoreCase)) throw Failed("Bitwarden", Loc.Get("BitwardenLogin"));
-            error = errors.Trim();
+            error = Why(code, output, errors);
+            if (error.Contains("not logged in", StringComparison.OrdinalIgnoreCase)) throw Failed("Bitwarden", Loc.Get("BitwardenLogin"));
         }
     }
 
@@ -109,19 +125,35 @@ static class ExternalVaults
         while (true)
         {
             var password = KeePassKeys.TryGetValue(file, out var key) ? Store.Unprotect(key)
-                : Ask(Loc.Format("KeePassUnlock", Path.GetFileName(file)), error) ?? throw new MasterLockedException(Loc.Get("VaultLocked"));
-            var (code, output, errors) = Run(exe, ["show", "-q", "-s", "-a", "Password", file, entry], password + "\n");
+                : Ask(Loc.Format("KeePassUnlock", Path.GetFileName(file)), error) ?? throw NotUnlocked();
+            var (code, output, errors) = KeePassRun(exe, ["show", "-q", "-s", "-a", "Password", file, entry], password);
             if (code == 0)
             {
                 KeePassKeys[file] = Store.Protect(password);
                 return output.TrimEnd('\r', '\n');
             }
-            // Opened, but no such entry: the password was right.
-            if (errors.Contains("entry", StringComparison.OrdinalIgnoreCase)) throw Failed("KeePass", errors);
-            KeePassKeys.Remove(file);
-            error = errors.Trim();
+            errors = Why(code, output, errors);
+            // Not started or no answer (a database on a share that is gone): opening it again would only wait as long.
+            if (code == -1) throw Failed("KeePass", errors);
+            // Told apart by opening it alone, not by the message: keepassxc-cli speaks the system's language.
+            if (KeePassRun(exe, ["ls", "-q", file], password).Code == 0)
+            {
+                KeePassKeys[file] = Store.Protect(password);
+                throw Failed("KeePass", errors); // the password is right: the entry is not there
+            }
+            KeePassKeys.TryRemove(file, out _);
+            error = errors;
         }
     }
+
+    // The password through standard input, never on the command line; one line of UTF-8, which keepassxc-cli's QTextStream reads.
+    // ponytail: KeePassXC before 2.8 (Qt 5) read it in the system code page: a password with letters beyond ASCII fails there.
+    static (int Code, string Output, string Errors) KeePassRun(string exe, string[] arguments, string password) =>
+        Run(exe, arguments, password + "\n");
+
+    /// <summary>What a CLI said went wrong: its errors, else what it wrote, else its exit code.</summary>
+    static string Why(int code, string output, string errors) =>
+        errors.Trim() is { Length: > 0 } e ? e : output.Trim() is { Length: > 0 } o ? o : Loc.Format("VaultExitCode", code);
 
     static System.Security.Cryptography.CryptographicException Failed(string vault, string why)
     {
@@ -129,14 +161,21 @@ static class ExternalVaults
         return new(Loc.Format("VaultReadFailed", vault, why.Trim()));
     }
 
-    // From whichever thread asks: the prompt is the UI thread's, over the window in front.
-    static string? Ask(string message, string? error) => Application.Current.Dispatcher.Invoke(() =>
+    // Not asked from a worker: unlocking is the user's, when connecting or with Check.
+    static MasterLockedException NotUnlocked() =>
+        new(Loc.Get(Application.Current.Dispatcher.CheckAccess() ? "VaultLocked" : "VaultLockedInPassing"));
+
+    // Asked on the UI thread only: from a remote action's worker (in passing) it counts as not unlocked.
+    static string? Ask(string message, string? error) => !Application.Current.Dispatcher.CheckAccess() ? null :
         PasswordPrompt.Ask(Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Application.Current.MainWindow,
-            message, confirm: false, error, Loc.Get("VaultUnlock"), minLength: 0, Loc.Get("Password")));
+            message, confirm: false, error, Loc.Get("VaultUnlock"), minLength: 0, Loc.Get("Password"));
 
     static string? Find(string name, params string[] more) =>
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Select(dir => { try { return Path.Combine(dir.Trim('"'), name); } catch (ArgumentException) { return ""; } })
+            .Select(dir => dir.Trim('"'))
+            // A relative entry (".") would be the current folder's: whatever lies there would get the master password.
+            .Where(dir => { try { return Path.IsPathFullyQualified(dir); } catch (ArgumentException) { return false; } })
+            .Select(dir => { try { return Path.Combine(dir, name); } catch (ArgumentException) { return ""; } })
             .Concat(more).FirstOrDefault(File.Exists);
 
     /// <summary>Runs a CLI and waits (the window painting meanwhile); arguments go one by one, never through a shell.</summary>
