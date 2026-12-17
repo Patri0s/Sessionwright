@@ -38,7 +38,7 @@ uruchomienie maszyny, sprawdzenie, kto jest zalogowany, wykonanie na niej skrypt
 - **Bez przeskoków obrazu.** Zmiana okno ↔ pełny ekran odbywa się pod krótką zasłoną, która znika, gdy serwer narysuje pulpit w nowej rozdzielczości.
 - **Maszyna jest częścią połączenia.** Uruchom wyłączoną maszynę Azure, odłóż jej automatyczne wyłączenie, sprawdź, kto jest zalogowany, wykonaj skrypt — bez wychodzenia z aplikacji.
 - **Nic nie zostaje przypadkiem.** Sesje rozłączone bez wylogowania są zapamiętywane i pokazywane, więc nic nie działa na serwerze bez Twojej wiedzy.
-- **Prywatność.** Hasła są szyfrowane dla Twojego konta Windows, nie ma telemetrii, a aplikacja łączy się tylko z Twoimi serwerami, Azure i źródłem aktualizacji.
+- **Prywatność.** Hasła są szyfrowane dla Twojego konta Windows albo zostają w Twoim menedżerze haseł, nie ma telemetrii, a aplikacja łączy się tylko z Twoimi serwerami, Azure i źródłem aktualizacji.
 
 ## Funkcje
 
@@ -51,6 +51,7 @@ uruchomienie maszyny, sprawdzenie, kto jest zalogowany, wykonanie na niej skrypt
 - Zagnieżdżone grupy, przeciąganie i upuszczanie
 - Ulubione pod <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>9</kbd>
 - Biblioteka poświadczeń dziedziczonych z grup
+- Hasła z Azure Key Vault, Bitwardena lub KeePassa
 - Tak samo dziedziczone ustawienia RDP
 - Kolory środowisk, notatki i linki
 - Wspólne listy zespołu, bez haseł
@@ -115,8 +116,9 @@ Połączenie może być połączeniem SSH. Otwiera terminal we własnym oknie, z
 <details>
 <summary><b>Połączenia</b></summary>
 
-- Drzewo połączeń w zagnieżdżonych grupach, przeciąganie i upuszczanie, ulubione, zaznaczanie wielu naraz.
+- Drzewo połączeń w zagnieżdżonych grupach, przeciąganie i upuszczanie, ulubione, zaznaczanie wielu naraz. Widok kompaktowy (*Ustawienia → Wygląd*) pokazuje jeden wiersz na połączenie z adresem po najechaniu, filtr pokazuje tylko dostępne połączenia albo te z otwartą sesją, a zwinięta grupa mówi, ile połączeń zawiera.
 - Biblioteka poświadczeń. Hasła są szyfrowane dla Twojego konta Windows (DPAPI) albo Twoim hasłem głównym i mogą być dziedziczone z grupy.
+- Albo hasło poświadczenia zostaje w Twoim menedżerze haseł i jest odczytywane przy każdym połączeniu: sekret Azure Key Vault (kontem Azure, na które się zalogowano), element Bitwardena (przez Bitwarden CLI, `bw`) albo wpis KeePassa (przez `keepassxc-cli` z KeePassXC, który otwiera też bazy KeePass). Bitwarden i KeePass pytają o swoje hasło raz po każdym uruchomieniu Sessionwright i trzymają je tylko w pamięci. *Sprawdź* obok odczytuje hasło raz, żeby pokazać, że działa.
 - Ustawienia RDP dziedziczone tak samo: połączenie → najbliższa grupa → ustawienia domyślne.
 - Kolory środowisk (np. czerwony dla produkcji) widoczne w wierszu, w oknie sesji i na pasku pełnego ekranu.
 - Notatki i linki przy połączeniu lub grupie; link grupy może być szablonem (`https://{name}.example.com`).
@@ -240,9 +242,9 @@ Skrypty idą przez Azure Run Command: skrypt działa jako SYSTEM, trwa do minuty
 | | |
 |---|---|
 | **Gdzie** | Wszystko jest w `%APPDATA%\Sessionwright\data.json` (inna ścieżka: zmienna `SESSIONWRIGHT_DATA`). Plik jest zapisywany atomowo z kopią zapasową, a uszkodzony zostaje zachowany i odtworzony z ostatniej poprawnej kopii. |
-| **Hasła** | Szyfrowane przez Windows DPAPI dla Twojego konta: plik jest bezużyteczny na innym koncie lub komputerze. Albo hasłem głównym (PBKDF2-SHA256, 600 000 iteracji, AES-GCM): plik otwiera się wtedy wszędzie, gdzie je podasz, a zapomnianego hasła głównego nie da się odzyskać. Można nim szyfrować także notatki, a hasła mogą blokować się razem z Windows. Na komputerze z Windows Hello odblokujesz je też odciskiem palca, twarzą lub PIN-em: klucz hasła głównego jest wtedy zaszyfrowany kluczem, który wydaje tylko okno Hello, trzymany wyłącznie na tym komputerze, a hasło główne zostaje drogą wejścia, gdy Hello anulujesz albo się zmieni. Tokeny Azure są w szyfrowanej pamięci MSAL, nigdy w pliku danych. |
+| **Hasła** | Szyfrowane przez Windows DPAPI dla Twojego konta: plik jest bezużyteczny na innym koncie lub komputerze. Albo hasłem głównym (PBKDF2-SHA256, 600 000 iteracji, AES-GCM): plik otwiera się wtedy wszędzie, gdzie je podasz, a zapomnianego hasła głównego nie da się odzyskać. Można nim szyfrować także notatki, a hasła mogą blokować się razem z Windows. Na komputerze z Windows Hello odblokujesz je też odciskiem palca, twarzą lub PIN-em: klucz hasła głównego jest wtedy zaszyfrowany kluczem, który wydaje tylko okno Hello, trzymany wyłącznie na tym komputerze, a hasło główne zostaje drogą wejścia, gdy Hello anulujesz albo się zmieni. Tokeny Azure są w szyfrowanej pamięci MSAL, nigdy w pliku danych. Hasło trzymane w Azure Key Vault, Bitwardenie lub KeePassie w ogóle nie trafia do pliku danych: tylko to, gdzie leży (adres sekretu, element, plik bazy i wpis), a import nigdy nie bierze tego z pliku. |
 | **Jeden zapisujący** | Z jednego pliku danych korzysta naraz jeden Sessionwright; drugi informuje o tym, zamiast nadpisywać zmiany. |
-| **Telemetria** | Brak. Sessionwright łączy się tylko z Twoimi serwerami, z Azure (po zalogowaniu) i ze źródłem aktualizacji. |
+| **Telemetria** | Brak. Sessionwright łączy się tylko z Twoimi serwerami, z Azure (po zalogowaniu) i ze źródłem aktualizacji. Poświadczenie powiązane z Bitwardenem uruchamia Bitwarden CLI, które synchronizuje się z Twoim serwerem Bitwardena. |
 | **Diagnostyka** | Dziennik jest w `%APPDATA%\Sessionwright\sessionwright.log`. *Ustawienia → Aktualizacje i dane → Zapisz raport problemu* tworzy zip z dziennikiem i plikiem danych bez haseł, notatek, treści skryptów i tajnych części adresów linków. |
 
 Więcej w [SECURITY.md](../SECURITY.md).
@@ -254,6 +256,7 @@ Więcej w [SECURITY.md](../SECURITY.md).
 - **Otwieranie linku w sesji** jest wpisywane tak samo; RDP nie ma do tego kanału.
 - **Skrypty** na połączeniu bez powiązania z Azure wymagają zdalnego PowerShella na maszynie: włączony WinRM, dostępny port 5985, konto administratora, a dla maszyny spoza Twojej domeny wpis w `TrustedHosts` na tym komputerze. Nazwy usług we wbudowanych skryptach Dynamics 365 pasują do standardowej maszyny deweloperskiej i mogą wymagać zmiany.
 - **SSH** wymaga klienta OpenSSH z Windows (funkcja opcjonalna, domyślnie obecna w Windows 10 i 11) oraz środowiska WebView2 (część Windows 11, w Windows 10 instalowane z Edge). Terminal idzie przez jedno inne połączenie, nie przez ich łańcuch. Połączenie przez inne oraz przekierowania portów były sprawdzane na serwerze testowym na tym samym komputerze, nie w prawdziwych sieciach.
+- **Menedżery haseł** wymagają własnych narzędzi: `bw.exe` Bitwardena w PATH, zalogowanego raz przez `bw login` (wersja `bw.cmd` z npm nie jest używana), oraz KeePassXC 2.8 lub nowszego dla KeePassa, którego baza otwiera się tylko hasłem (bez pliku klucza ani klucza sprzętowego). Azure Key Vault wymaga roli *Key Vault Secrets User* w sejfie. Powiązania z menedżerami haseł nie są częścią eksportu.
 - **Mały podgląd** pokazuje obraz okna sesji: zminimalizowane okno go nie ma.
 - **Wybór monitorów** dla pełnego ekranu był sprawdzany na dwóch monitorach.
 - **Aktualizacje** pochodzą z wydań tego repozytorium, a instalator nie jest na razie podpisany.

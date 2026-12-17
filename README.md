@@ -39,7 +39,7 @@ starting the machine, seeing who is signed in, running a script on it.
 - **No picture jumps.** Switching between window and full screen happens under a short cover that lifts once the server has repainted.
 - **The machine is part of the connection.** Start an Azure VM that is off, postpone its auto-shutdown, see who is signed in, run a script — without leaving the app.
 - **Nothing is left behind.** Sessions you disconnected without signing out are remembered and shown, so nothing keeps running on a server by accident.
-- **Private by design.** Passwords are encrypted for your Windows account, there is no telemetry, and the app talks only to your servers, Azure and the update feed.
+- **Private by design.** Passwords are encrypted for your Windows account or stay in your password manager, there is no telemetry, and the app talks only to your servers, Azure and the update feed.
 
 ## Features
 
@@ -52,6 +52,7 @@ starting the machine, seeing who is signed in, running a script on it.
 - Nested groups with drag and drop
 - Favorites on <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>9</kbd>
 - Credential library, inherited from groups
+- Passwords from Azure Key Vault, Bitwarden or KeePass
 - RDP settings inherited the same way
 - Environment colors, notes and links
 - Shared team lists, without passwords
@@ -117,8 +118,9 @@ A connection can be an SSH one. It opens a terminal in a window of its own, with
 <details>
 <summary><b>Connections</b></summary>
 
-- A tree of connections in nested groups, with drag and drop, favorites and multiple selection.
+- A tree of connections in nested groups, with drag and drop, favorites and multiple selection. A compact view (*Settings → Appearance*) shows one line per connection with the address on hover, a filter shows only the reachable connections or those with a session open, and a folded group says how many connections it holds.
 - A credential library. Passwords are encrypted for your Windows account (DPAPI), or with a master password of yours, and can be inherited from a group.
+- Or a credential's password stays in your password manager and is read at each connection: an Azure Key Vault secret (with the Azure account you signed in with), a Bitwarden item (through the Bitwarden CLI, `bw`) or a KeePass entry (through KeePassXC's `keepassxc-cli`, which opens KeePass databases too). Bitwarden and KeePass ask for their own password once each time Sessionwright starts and keep it in memory only. *Check* next to it reads the password once to show that it works.
 - RDP settings inherited the same way: connection → nearest group → defaults.
 - Environment colors (red for production, say) shown on the row, the session window and the full-screen bar.
 - Notes and web links on a connection or a group; a group's link can be a template (`https://{name}.example.com`).
@@ -242,9 +244,9 @@ Scripts run through Azure Run Command: the script runs as SYSTEM, takes up to a 
 | | |
 |---|---|
 | **Where** | Everything is in `%APPDATA%\Sessionwright\data.json` (set `SESSIONWRIGHT_DATA` to use another path). It is written atomically with a backup copy, and a damaged file is kept and restored from the last good one. |
-| **Passwords** | Encrypted with Windows DPAPI for your account: the file is useless on another account or PC. Or with a master password (PBKDF2-SHA256, 600,000 iterations, AES-GCM): the file then opens wherever you enter it, and a forgotten master password cannot be recovered. Notes can be encrypted with it too, and the passwords can lock together with Windows. On a PC with Windows Hello, a fingerprint, face or PIN can unlock it instead: the master key is then sealed with a key that only Hello's prompt gives out, kept on that PC only, and the master password stays the way in when Hello is cancelled or changed. Azure tokens live in the encrypted MSAL cache, never in the data file. |
+| **Passwords** | Encrypted with Windows DPAPI for your account: the file is useless on another account or PC. Or with a master password (PBKDF2-SHA256, 600,000 iterations, AES-GCM): the file then opens wherever you enter it, and a forgotten master password cannot be recovered. Notes can be encrypted with it too, and the passwords can lock together with Windows. On a PC with Windows Hello, a fingerprint, face or PIN can unlock it instead: the master key is then sealed with a key that only Hello's prompt gives out, kept on that PC only, and the master password stays the way in when Hello is cancelled or changed. Azure tokens live in the encrypted MSAL cache, never in the data file. A password kept in Azure Key Vault, Bitwarden or KeePass is not copied into the data file at all: only where it is (the secret's address, the item, the database file and entry), and an import never takes that from a file. |
 | **One writer** | One Sessionwright uses a data file at a time; a second one says so instead of overwriting changes. |
-| **Telemetry** | None. Sessionwright connects only to your servers, to Azure (when you sign in) and to the update feed. |
+| **Telemetry** | None. Sessionwright connects only to your servers, to Azure (when you sign in) and to the update feed. A credential linked to Bitwarden runs the Bitwarden CLI, which syncs with your Bitwarden server. |
 | **Diagnostics** | A log is at `%APPDATA%\Sessionwright\sessionwright.log`. *Settings → Updates and data → Save a problem report* makes a zip with the log and the data file stripped of passwords, notes, script text and the secret parts of link addresses. |
 
 More in [SECURITY.md](SECURITY.md).
@@ -256,6 +258,7 @@ More in [SECURITY.md](SECURITY.md).
 - **Opening a link in a session** is typed the same way; RDP has no channel for it.
 - **Scripts** on a connection without an Azure link need PowerShell remoting on the machine: WinRM on, port 5985 reachable, an administrator's account, and for a machine outside your domain an entry in this PC's `TrustedHosts`. The service names in the built-in Dynamics 365 scripts fit a standard development VM and may need editing for yours.
 - **SSH** needs the OpenSSH client of Windows (an optional feature, there by default on Windows 10 and 11) and the WebView2 runtime (part of Windows 11, installed with Edge on Windows 10). A terminal goes through one other connection, not a chain of them. The connection through another one and the forwarded ports were verified against a test server on the same PC, not across real networks.
+- **Password managers** need their own tools: Bitwarden's `bw.exe` on the PATH and signed in once with `bw login` (the npm install's `bw.cmd` is not used), and KeePassXC 2.8 or newer for KeePass, whose database opens with its password only (no key file or hardware key yet). Azure Key Vault needs the *Key Vault Secrets User* role on the vault. The links to password managers are not part of an export.
 - **The small view** shows the session window's own picture: a minimized session window has none.
 - **Picking monitors** for full screen was verified with two monitors.
 - **Updates** come from this repository's releases, and the installer is unsigned for now.

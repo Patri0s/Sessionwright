@@ -15,6 +15,17 @@ static class WhatsNew
     /// </summary>
     internal static readonly (string Day, (string En, string Pl)[] Items)[] Entries =
     [
+        ("2026-12-17",
+        [
+            ("A credential can take its password from a password manager instead of keeping it here: Azure Key Vault (read with your Azure account in Sessionwright), Bitwarden (its bw CLI) or a KeePass database (KeePassXC's keepassxc-cli). Choose it under Credentials › Password; Check reads it once to show that it works. Bitwarden and KeePass ask for their own password once each time Sessionwright starts.",
+             "Poświadczenie może brać hasło z menedżera haseł zamiast trzymać je tutaj: z Azure Key Vault (kontem Azure zalogowanym w Sessionwright), z Bitwardena (przez jego CLI bw) albo z bazy KeePass (przez keepassxc-cli z KeePassXC). Wybierz to w Poświadczenia › Hasło; Sprawdź odczytuje je raz, żeby pokazać, że działa. Bitwarden i KeePass pytają o swoje hasło raz po każdym uruchomieniu Sessionwright."),
+            ("The connection list can be compact: one line per connection, with the address on hover, so more of them fit on screen. Turn it on under Settings › Appearance.",
+             "Lista połączeń może być kompaktowa: jeden wiersz na połączenie, z adresem po najechaniu, więc mieści się ich więcej. Włącz to w Ustawienia › Wygląd."),
+            ("The filter button above the list shows only the reachable connections, or only those with a session open; a folded group says how many connections it holds.",
+             "Przycisk filtra nad listą pokazuje tylko dostępne połączenia albo tylko te z otwartą sesją; zwinięta grupa mówi, ile połączeń zawiera."),
+            ("Windows Hello's prompt is no longer covered by the master password dialog when a connection asks for a password meanwhile, and after signing in to Azure again the connections work without restarting Sessionwright.",
+             "Okna Windows Hello nie zasłania już okno hasła głównego, gdy w tym czasie połączenie poprosi o hasło, a po ponownym zalogowaniu do Azure połączenia działają bez ponownego uruchamiania Sessionwright."),
+        ]),
         ("2026-12-03",
         [
             ("A remote desktop can go through an SSH connection: pick it on the SSH tab of the connection's settings, and Sessionwright opens a tunnel through it (with its user, key file and saved password) before connecting. For a server whose RDP port is not reached from your PC; the tunnel ends with the session.",
