@@ -336,7 +336,7 @@ public partial class Credential : ObservableObject
     /// <summary>Password encrypted with DPAPI (current Windows user).</summary>
     public byte[]? Secret { get; set; }
     /// <summary>
-    /// The password is read from this Azure Key Vault secret at each use instead (see <see cref="Store.SecretOf"/>); null =
+    /// The password is read from this password manager entry at each use instead (see <see cref="ExternalVaults"/>); null =
     /// none. Never taken from an imported file: the file would choose both the host and whose password it gets.
     /// </summary>
     [ObservableProperty] private string? _vaultSecret;

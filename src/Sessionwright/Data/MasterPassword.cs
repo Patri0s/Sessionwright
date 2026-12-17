@@ -16,8 +16,9 @@ public sealed class MasterProtection
     public bool LockWithWindows { get; set; }
 }
 
-/// <summary>Thrown for a password sealed with the master password while that is not entered (the prompt was cancelled).</summary>
-public sealed class MasterLockedException() : CryptographicException("The saved passwords are locked by the master password.");
+/// <summary>Thrown for a password sealed with the master password while that is not entered (the prompt was cancelled).
+/// Also for a password manager whose unlock prompt was cancelled (<see cref="ExternalVaults"/>), with its own message.</summary>
+public sealed class MasterLockedException(string? message = null) : CryptographicException(message ?? "The saved passwords are locked by the master password.");
 
 /// <summary>
 /// Saved passwords encrypted with a password of the user's instead of Windows' DPAPI, so the data file can travel to

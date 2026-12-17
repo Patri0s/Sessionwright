@@ -242,7 +242,7 @@ static class AzureVms
                                        or TaskCanceledException or JsonException or KeyNotFoundException)
         {
             Log.Info($"Key Vault: {ex.Message}");
-            throw new System.Security.Cryptography.CryptographicException(Loc.Format("VaultReadFailed", ex.Message), ex);
+            throw new System.Security.Cryptography.CryptographicException(Loc.Format("VaultReadFailed", "Azure Key Vault", ex.Message), ex);
         }
     }
 

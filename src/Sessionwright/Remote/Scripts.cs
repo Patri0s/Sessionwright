@@ -127,7 +127,7 @@ static class Scripts
 
     /// <summary>Its sign-in needs the master password, which is not entered.</summary>
     public static bool NeedsMasterPassword(Connection c) =>
-        c.AzureVm == null && App.Store.Resolve(c).Credential?.Secret is { } secret && MasterPassword.IsSealed(secret) && !MasterPassword.Unlocked;
+        c.AzureVm == null && App.Store.Resolve(c).Credential is { } credential && Store.AsksToRead(credential);
 
     /// <summary>Runs it on the machine: through Azure when the connection is linked to a VM, over PowerShell remoting otherwise.</summary>
     public static Task<(string Output, string Errors)> RunOnAsync(Connection c, RemoteScript script, (string? User, string? Password) signIn,

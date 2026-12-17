@@ -147,7 +147,7 @@ static class RemoteSessions
 
     /// <summary>The account the direct way uses: the connection's saved one, else this Windows user.</summary>
     public static string DirectAccount(Connection c) =>
-        App.Store.Resolve(c).Credential is { HasPassword: true } credential && !(credential.Secret is { } secret && MasterPassword.IsSealed(secret) && !MasterPassword.Unlocked)
+        App.Store.Resolve(c).Credential is { HasPassword: true } credential && !Store.AsksToRead(credential)
             ? credential.FullUser : WindowsIdentity.GetCurrent().Name; // as AsSavedAccount decides
 
     /// <summary>The sessions on <paramref name="host"/>, asked as the current (possibly impersonated) Windows identity.</summary>
@@ -167,8 +167,8 @@ static class RemoteSessions
     internal static T AsSavedAccount<T>(Connection c, Func<T> work)
     {
         if (App.Store.Resolve(c).Credential is not { HasPassword: true } credential) return work();
-        // Asked in passing (a sessions list, a sign-out): not worth a master password prompt.
-        if (credential.Secret is { } secret && MasterPassword.IsSealed(secret) && !MasterPassword.Unlocked) return work();
+        // Asked in passing (a sessions list, a sign-out): not worth a master password prompt, nor a password manager's.
+        if (Store.AsksToRead(credential)) return work();
         // Network-only credentials: the server sees the saved account, this PC keeps its own identity.
         var (user, domain) = SplitAccount(credential.User, credential.Domain);
         if (!LogonUser(user, domain, Store.Unprotect(Store.SecretOf(credential)!), 9 /* LOGON32_LOGON_NEW_CREDENTIALS */, 3 /* LOGON32_PROVIDER_WINNT50 */, out var token))

@@ -31,14 +31,10 @@ public partial class CredentialsWindow : FluentWindow
     // A typed password counts as it is (an empty box keeps the stored one); a credential always has a name.
     void Commit(Credential c)
     {
-        if (PasswordBox.Password.Length > 0) c.SetPassword(PasswordBox.Password);
-        // An address typed: the password comes from there, so none is kept here beside it.
-        if (string.IsNullOrWhiteSpace(c.VaultSecret)) c.VaultSecret = null;
-        else
-        {
-            c.VaultSecret = c.VaultSecret.Trim();
-            c.Secret = null;
-        }
+        c.VaultSecret = ExternalVaults.Compose(Source, VaultBox.Text, FileBox.Text);
+        // From a password manager: none is kept here beside it.
+        if (c.VaultSecret != null) c.Secret = null;
+        else if (PasswordBox.Password.Length > 0) c.SetPassword(PasswordBox.Password);
         if (string.IsNullOrWhiteSpace(c.Name)) c.Name = string.IsNullOrWhiteSpace(c.User) ? Loc.Get("NewCredential") : c.User;
     }
 
@@ -79,8 +75,13 @@ public partial class CredentialsWindow : FluentWindow
         // A stored password is never shown: the box says it is there, and a button takes it away.
         PasswordBox.PlaceholderText = Current?.Secret != null ? Loc.Get("PasswordKept") : "";
         RemovePasswordButton.Visibility = Current?.Secret != null ? Visibility.Visible : Visibility.Collapsed;
+        var (kind, item, file) = ExternalVaults.Parse(Current?.VaultSecret);
+        _loading = true;
+        SourceBox.SelectedIndex = (int)kind;
+        (VaultBox.Text, FileBox.Text) = (item, file);
+        _loading = false;
         UpdateVaultState();
-        if (Current?.VaultSecret is { } address && !AzureVms.IsVaultSecret(address)) VaultState.Text = Loc.Get("VaultSecretInvalid");
+        if (kind == VaultKind.Azure && !AzureVms.IsVaultSecret(item)) VaultState.Text = Loc.Get("VaultSecretInvalid");
         UsageText.Text = Current == null ? "" : Loc.Format("UsedBy", Usage(Current));
         // What protects the passwords now: Windows for this account, or the user's master password.
         ProtectionNote.Text = Loc.Get(App.Store.Data.Settings.Master != null ? "MasterNote" : "DpapiNote");
@@ -126,46 +127,77 @@ public partial class CredentialsWindow : FluentWindow
         UpdateForm();
     }
 
-    // Typed in place: the form follows (the password box, what is said about it); saved when the box is left.
-    void VaultBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (Current is { } && VaultBox.IsKeyboardFocusWithin) UpdateVaultState();
-    }
+    VaultKind Source => (VaultKind)Math.Max(0, SourceBox.SelectedIndex);
+    bool _loading;
 
-    // With a vault the password box is not used: what is typed there would not be what connects.
+    // The form follows the source: a password typed here, or what names it in a password manager.
     void UpdateVaultState()
     {
-        var vault = !string.IsNullOrWhiteSpace(Current?.VaultSecret);
-        PasswordBox.IsEnabled = !vault;
-        VaultCheckButton.IsEnabled = vault;
+        var source = Source;
+        PasswordLabel.Visibility = PasswordRow.Visibility = source == VaultKind.None ? Visibility.Visible : Visibility.Collapsed;
+        VaultPanel.Visibility = source == VaultKind.None ? Visibility.Collapsed : Visibility.Visible;
+        FilePanel.Visibility = source == VaultKind.KeePass ? Visibility.Visible : Visibility.Collapsed;
+        VaultLabel.Text = source switch
+        {
+            VaultKind.Azure => Loc.Get("VaultSecret"),
+            VaultKind.Bitwarden => Loc.Get("BitwardenItem"),
+            _ => Loc.Get("KeePassEntry"),
+        };
+        VaultBox.PlaceholderText = source switch
+        {
+            VaultKind.Azure => Loc.Get("VaultSecretPlaceholder"),
+            VaultKind.Bitwarden => Loc.Get("BitwardenItemPlaceholder"),
+            _ => Loc.Get("KeePassEntryPlaceholder"),
+        };
+        System.Windows.Automation.AutomationProperties.SetName(VaultBox, VaultLabel.Text);
         VaultState.Text = "";
-        PasswordState.Text = Current == null ? "" : Loc.Get(vault ? "PasswordInVault" : Current.Secret != null ? "PasswordStored" : "PasswordNotStored");
+        PasswordState.Text = Current == null ? "" : source switch
+        {
+            VaultKind.None => Loc.Get(Current.Secret != null ? "PasswordStored" : "PasswordNotStored"),
+            VaultKind.Azure => Loc.Get("PasswordInVault"),
+            _ => Loc.Format("PasswordInManager", source),
+        };
+    }
+
+    void SourceBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || Current is not { } c) return;
+        UpdateVaultState();
+        if (VaultBox.Text.Length > 0) Save(c); // another source for what is typed already
     }
 
     void VaultBox_LostFocus(object sender, RoutedEventArgs e)
     {
-        if (Current is not { } c) return;
+        if (Current is { } c) Save(c);
+    }
+
+    void Save(Credential c)
+    {
         Commit(c);
         Save();
         UpdateForm();
     }
 
-    // Read once now, with the signed-in Azure accounts: a missing role or a typo shows here, not at connect time.
-    async void VaultCheck_Click(object sender, RoutedEventArgs e)
+    void BrowseFile_Click(object sender, RoutedEventArgs e)
     {
-        if (Current is not { VaultSecret: { } address }) return;
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = Loc.Get("KeePassFile"), CheckFileExists = true, Filter = "KeePass (*.kdbx)|*.kdbx|*.*|*.*" };
+        if (dialog.ShowDialog(this) != true || Current is not { } c) return;
+        FileBox.Text = dialog.FileName;
+        Save(c);
+    }
+
+    // Read once now: a missing role, a typo or a wrong entry shows here, not at connect time. It may ask to unlock.
+    void VaultCheck_Click(object sender, RoutedEventArgs e)
+    {
+        if (ExternalVaults.Compose(Source, VaultBox.Text, FileBox.Text) is not { } reference) return;
         VaultCheckButton.IsEnabled = false;
         VaultState.Text = "…";
         try
         {
-            await AzureVms.VaultSecretAsync(address.Trim());
+            ExternalVaults.Read(reference);
             VaultState.Text = Loc.Get("VaultCheckOk");
         }
-        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or AzureSignInRequiredException or InvalidOperationException
-                                       or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException)
-        {
-            VaultState.Text = Loc.Format("VaultReadFailed", ex.Message);
-        }
+        catch (System.Security.Cryptography.CryptographicException ex) { VaultState.Text = ex.Message; }
         finally { VaultCheckButton.IsEnabled = true; }
     }
 

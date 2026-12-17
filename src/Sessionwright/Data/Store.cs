@@ -455,10 +455,14 @@ public sealed class Store
     }
 
     /// <summary>
-    /// A credential's password protected as <see cref="Credential.Secret"/> is: the saved one, or the one in its Key Vault
-    /// read now (it may take a moment; failing, a CryptographicException that says why). Null = none.
+    /// A credential's password protected as <see cref="Credential.Secret"/> is: the saved one, or the one in its password
+    /// manager read now (it may take a moment and ask to unlock it; failing, a CryptographicException that says why). Null = none.
     /// </summary>
-    public static byte[]? SecretOf(Credential c) => c.VaultSecret is { } address ? Protect(AzureVms.VaultSecret(address)) : c.Secret;
+    public static byte[]? SecretOf(Credential c) => c.VaultSecret is { } reference ? Protect(ExternalVaults.Read(reference)) : c.Secret;
+
+    /// <summary>Reading its password now would ask for one first: the master password, or a password manager's.</summary>
+    public static bool AsksToRead(Credential c) =>
+        c.Secret is { } secret && MasterPassword.IsSealed(secret) && !MasterPassword.Unlocked || ExternalVaults.Locked(c.VaultSecret);
 
     /// <summary><see cref="SecretOf"/>, or null when the vault cannot be read (it is logged).</summary>
     public static byte[]? TrySecretOf(Credential c)
