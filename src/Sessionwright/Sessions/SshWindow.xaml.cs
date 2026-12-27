@@ -121,6 +121,7 @@ public partial class SshWindow : FluentWindow, IConnecting
             _closed.Cancel();
             _console?.Dispose();
             _sftp?.Dispose();
+            foreach (var folder in _dragged.ToList()) DropDragged(folder);
             if (_visit != null) History.Finish(_visit, VisitEnd.Ended);
             ApplicationThemeManager.Changed -= OnThemeChanged;
             _bar?.Close();
@@ -918,20 +919,20 @@ public partial class SshWindow : FluentWindow, IConnecting
             Loc.Format("ScpSendingTitle", files.Count, Connection.Title), Loc.Format("ScpDoneTitle", files.Count, Connection.Title),
             folder != null ? Loc.Format("ScpDoneIn", folder) : Loc.Get("ScpDone"), Loc.Format("ScpFailedTitle", Connection.Title));
 
-    /// <summary>One run of scp, either way: its arguments from <paramref name="build"/> (given where to go through), its meter in the panel, its end said.</summary>
-    async Task CopyAsync(Func<string?, string?, List<string>?> build, string what, string title, string doneTitle, string doneText, string failedTitle)
+    /// <summary>One run of scp, either way: its arguments from <paramref name="build"/> (given where to go through), its meter in the panel, its end said (a good one only with a <paramref name="doneTitle"/>). True when all was copied.</summary>
+    async Task<bool> CopyAsync(Func<string?, string?, List<string>?> build, string what, string title, string? doneTitle, string doneText, string failedTitle)
     {
         // One at a time: they share the panel that shows how far it is, and the saved passwords' turn.
         if (_copying)
         {
             Notification.Problem(this, failedTitle, Loc.Get("ScpBusy"));
-            return;
+            return false;
         }
         var scp = Ssh.Program("scp.exe");
         if (scp == null || !TryJump(out var jump, out var config) || build(jump, config) is not { } arguments)
         {
             Notification.Problem(this, failedTitle, Loc.Get(scp == null ? "SshMissing" : "ScpBadTarget"));
-            return;
+            return false;
         }
         Log.Info($"{Connection.Title}: {what} with scp");
         _copying = true;
@@ -974,7 +975,7 @@ public partial class SshWindow : FluentWindow, IConnecting
             await Task.WhenAny(reading, Task.Delay(1000, _closed.Token));
             lock (said) errors = Ssh.ScpError(said.ToString());
         }
-        catch (OperationCanceledException) { return; } // the window was closed
+        catch (OperationCanceledException) { return false; } // the window was closed
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or EntryPointNotFoundException or IOException)
         {
             (errors, code) = (ex.Message, -1);
@@ -985,8 +986,9 @@ public partial class SshWindow : FluentWindow, IConnecting
             Post(new { send = (object?)null });
         }
         Log.Info($"{Connection.Title}: scp ended with code {code}");
-        if (code == 0) Notification.Show(this, SymbolRegular.CheckmarkCircle24, doneTitle, doneText, TimeSpan.FromSeconds(8));
-        else Notification.Problem(this, failedTitle, errors.Length > 0 ? errors : Loc.Format("SshEndedCode", code));
+        if (code != 0) Notification.Problem(this, failedTitle, errors.Length > 0 ? errors : Loc.Format("SshEndedCode", code));
+        else if (doneTitle != null) Notification.Show(this, SymbolRegular.CheckmarkCircle24, doneTitle, doneText, TimeSpan.FromSeconds(8));
+        return code == 0;
     }
 
 

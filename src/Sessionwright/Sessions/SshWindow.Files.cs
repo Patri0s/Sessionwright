@@ -8,7 +8,7 @@ namespace Sessionwright;
 /// <summary>
 /// The server's files beside the terminal: its folders read over SFTP (<see cref="Sftp"/>, one sign-in while the panel
 /// is open), the copying both ways scp's, as for files dropped on the terminal. Files dropped on the panel go to the
-/// folder it shows; a file double-clicked comes to Downloads.
+/// folder it shows; a file double-clicked comes to Downloads, one dragged out goes where it is dropped.
 /// </summary>
 public partial class SshWindow
 {
@@ -180,6 +180,56 @@ public partial class SshWindow
         });
     }
 
+    // ---------- Dragged out, to Explorer ----------
+
+    (SftpEntry Entry, Point At)? _pressed; // where a drag may begin
+    bool _dragging; // one of this panel's: not dropped back on this window
+    readonly List<string> _dragged = []; // folders here a dragged file waits in for whom it was dropped on
+
+    void FilesList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>
+        _pressed = (e.OriginalSource as FrameworkElement)?.DataContext is SftpEntry entry ? (entry, e.GetPosition(FilesList)) : null;
+
+    void FilesList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _pressed is not var (entry, at)) return;
+        var way = e.GetPosition(FilesList) - at;
+        if (Math.Abs(way.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(way.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        _pressed = null;
+        // The name comes from the server: one that Windows cannot have (or that leads out of the folder) is not dragged.
+        if (entry.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return;
+        FilesList.ReleaseMouseCapture();
+        var folder = Path.Combine(Path.GetTempPath(), "Sessionwright-" + Path.GetRandomFileName());
+        _dragged.Add(folder);
+        (_dragging, View.AllowExternalDrop) = (true, false); // the terminal would send it back to the server
+        try { new FileDrag(Path.Combine(folder, entry.Name), () => FetchDraggedAsync(entry, folder), () => Dispatcher.BeginInvoke(() => DropDragged(folder))).Run(); }
+        finally { (_dragging, View.AllowExternalDrop) = (false, true); }
+    }
+
+    // ponytail: through a folder here, so it is written twice; streaming it to Explorer needs SFTP reads of our own.
+    async Task<bool> FetchDraggedAsync(SftpEntry entry, string folder)
+    {
+        try { Directory.CreateDirectory(folder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Notification.Problem(this, Loc.Format("ScpNotGotTitle", Connection.Title), ex.Message);
+            return false;
+        }
+        // Explorer shows that it arrived; only a failure is said here.
+        return await CopyAsync((jump, config) => Ssh.ScpDownloadArguments(Connection.Host, Connection.Port, User, entry.Path, folder, KeyFile, jump, config), "downloading a dragged item from the server",
+            Loc.Format("ScpGettingTitle", Connection.Title), null, "", Loc.Format("ScpNotGotTitle", Connection.Title));
+    }
+
+    /// <summary>
+    /// Deletes what a drag brought here: once Explorer has copied it, else when the window closes (another program may
+    /// open the file from there after the drop).
+    /// </summary>
+    void DropDragged(string folder)
+    {
+        _dragged.Remove(folder);
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Info($"A dragged file stays in {folder}: {ex.Message}"); }
+    }
+
     void FilesUpload_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = Loc.Get("FilesUpload") };
@@ -188,13 +238,13 @@ public partial class SshWindow
 
     void Files_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = _folder != null && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = _folder != null && !_dragging && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     void Files_Drop(object sender, DragEventArgs e)
     {
-        if (_folder != null && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files) _ = UploadAsync(files);
+        if (_folder != null && !_dragging && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files) _ = UploadAsync(files);
     }
 
     /// <summary>To the folder shown; it is read again once they are there.</summary>

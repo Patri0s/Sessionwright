@@ -65,7 +65,8 @@
                     </DockPanel>
                     <TextBlock x:Name="FilesMessage" DockPanel.Dock="Top" TextWrapping="Wrap" FontSize="12" Margin="12,4,12,6" Visibility="Collapsed"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <ListBox x:Name="FilesList" MouseDoubleClick="FilesList_MouseDoubleClick" PreviewKeyDown="FilesList_KeyDown" ContextMenuOpening="FilesList_ContextMenuOpening"
+                    <ListBox x:Name="FilesList" MouseDoubleClick="FilesList_MouseDoubleClick" PreviewMouseLeftButtonDown="FilesList_PreviewMouseLeftButtonDown" PreviewMouseMove="FilesList_PreviewMouseMove"
+                             PreviewKeyDown="FilesList_KeyDown" ContextMenuOpening="FilesList_ContextMenuOpening"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{l:L FilesTitle}">
                         <ListBox.ContextMenu>
                             <ContextMenu />

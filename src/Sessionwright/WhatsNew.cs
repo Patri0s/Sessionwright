@@ -15,6 +15,11 @@ static class WhatsNew
     /// </summary>
     internal static readonly (string Day, (string En, string Pl)[] Items)[] Entries =
     [
+        ("2026-12-27",
+        [
+            ("A file or folder can be dragged out of the terminal's file panel to Explorer or the desktop: it is downloaded from the server where you drop it.",
+             "Plik lub folder można przeciągnąć z panelu plików terminala do Eksploratora albo na pulpit: pobierze się z serwera tam, gdzie go upuścisz."),
+        ]),
         ("2026-12-17",
         [
             ("A credential can take its password from a password manager instead of keeping it here: Azure Key Vault (read with your Azure account in Sessionwright), Bitwarden (its bw CLI) or a KeePass database (KeePassXC's keepassxc-cli). Choose it under Credentials › Password; Check reads it once to show that it works. Bitwarden and KeePass ask for their own password once each time Sessionwright starts.",

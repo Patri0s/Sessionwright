@@ -102,6 +102,23 @@ function Click-On($Element, [int] $Times = 1) {
 function Close($Window) { $Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Seconds 1 }
 function Check([bool] $Condition, [string] $What) { if (-not $Condition) { throw "Failed: $What" }; Write-Host "  ok  $What" }
 
+# Drags an element with the mouse to a point of the screen, in steps as a hand does.
+function Drag-To($Element, [int] $X, [int] $Y) {
+    $r = $Element.Current.BoundingRectangle
+    $fromX, $fromY = [int]($r.Left + 40), [int]($r.Top + $r.Height / 2)
+    [void][SshTestNative]::SetCursorPos($fromX, $fromY); Start-Sleep -Milliseconds 150
+    [SshTestNative]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    try {
+        foreach ($i in 1..20) {
+            Start-Sleep -Milliseconds 40
+            [void][SshTestNative]::SetCursorPos([int]($fromX + ($X - $fromX) * $i / 20), [int]($fromY + ($Y - $fromY) * $i / 20))
+            [SshTestNative]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero)
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    finally { [SshTestNative]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+}
+
 # An item of the terminal's menu, opened from the More button of its title bar.
 function Menu($Terminal, [string] $Item) {
     Invoke (Inside $Terminal $CT::Button 'More')
@@ -321,6 +338,44 @@ try {
     Shot $w '9-files'
     Invoke (Inside $w $CT::Button 'Up one folder')
     Wait-For { Inside $list $CT::ListItem 'report.bin' } 'the folder above' 20 | Out-Null
+
+    # Out of the panel: an Explorer window on an empty folder, beside the terminal.
+    $drop = Join-Path $run 'dragged out'; New-Item -ItemType Directory $drop | Out-Null
+    $waiting = { @(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'Sessionwright-*') }
+    $before = (& $waiting).Count
+    Start-Process explorer.exe "`"$drop`""
+    $shell = New-Object -ComObject Shell.Application
+    $folder = Wait-For { $shell.Windows() | Where-Object { try { $_.Document.Folder.Self.Path -eq $drop } catch { $false } } | Select-Object -First 1 } 'the Explorer window' 15
+    try {
+        $area = [Windows.Forms.Screen]::FromPoint((New-Object Drawing.Point ([int]$w.Current.BoundingRectangle.Left + 50), ([int]$w.Current.BoundingRectangle.Top + 50))).WorkingArea
+        $w.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Move($area.Left, $area.Top)
+        $w.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Resize([int]($area.Width * 0.55), [int]($area.Height * 0.8))
+        $explorer = $Ae::FromHandle([IntPtr]$folder.HWND)
+        $explorer.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Move($area.Left + [int]($area.Width * 0.56), $area.Top)
+        $explorer.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Resize([int]($area.Width * 0.43), [int]($area.Height * 0.8))
+        Start-Sleep -Seconds 1
+        $to = $explorer.Current.BoundingRectangle
+        $x, $y = [int]($to.Left + $to.Width * 0.7), [int]($to.Top + $to.Height * 0.7)
+        Drag-To (Inside $list $CT::ListItem 'report.bin') $x $y
+        Wait-For { (Test-Path "$drop\report.bin") -and (Get-Item "$drop\report.bin").Length -eq 2MB } 'the file dragged to Explorer' 40 | Out-Null
+        Check $true 'a file dragged to an Explorer window is there, whole'
+        Wait-For { (& $waiting).Count -eq $before } 'the dragged file''s copy in Temp to go' 15 | Out-Null
+        Drag-To (Inside $list $CT::ListItem 'panel dir') $x $y
+        Wait-For { Test-Path "$drop\panel dir\panel up.txt" } 'the folder dragged to Explorer' 40 | Out-Null
+        Check ((Get-Content "$drop\panel dir\inner.txt" -Raw) -eq 'inside') 'a folder dragged there comes with its files'
+        Wait-For { (& $waiting).Count -eq $before } 'the dragged folder''s copy in Temp to go' 15 | Out-Null
+        Check $true 'nothing of them stays in Temp'
+        Shot $explorer '10-dragged-out'
+        # Back on the window it came from.
+        $copies = @(Get-Content (Join-Path $run 'sessionwright.log') | Select-String 'with scp').Count
+        $r = $list.Current.BoundingRectangle
+        Drag-To (Inside $list $CT::ListItem 'report.bin') ([int]($r.Left + $r.Width / 2)) ([int]($r.Bottom - 20))
+        Drag-To (Inside $list $CT::ListItem 'report.bin') ([int]($r.Left - 150)) ([int]($r.Top + $r.Height / 2))
+        Start-Sleep -Seconds 2
+        Check (@(Get-Content (Join-Path $run 'sessionwright.log') | Select-String 'with scp').Count -eq $copies) 'dropped back on the panel or on the terminal, nothing is copied'
+    }
+    finally { $folder.Quit() }
+
     Click-On $pathBox; Start-Sleep -Milliseconds 300
     $pathBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('/no such folder'); Start-Sleep -Milliseconds 300
     [Windows.Forms.SendKeys]::SendWait('{ENTER}')
