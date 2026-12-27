@@ -121,7 +121,6 @@ public partial class SshWindow : FluentWindow, IConnecting
             _closed.Cancel();
             _console?.Dispose();
             _sftp?.Dispose();
-            foreach (var folder in _dragged.ToList()) DropDragged(folder);
             if (_visit != null) History.Finish(_visit, VisitEnd.Ended);
             ApplicationThemeManager.Changed -= OnThemeChanged;
             _bar?.Close();

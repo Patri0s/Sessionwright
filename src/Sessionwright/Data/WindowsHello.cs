@@ -43,6 +43,17 @@ static class WindowsHello
     static async Task<byte[]?> KeyAsync(byte[] text, bool create)
     {
         var over = PromptWindow(); // before the first await: the window it was asked from, on its thread
+        if (over != 0)
+        {
+            try { return await KeyAsync(text, create, over); }
+            // Closed meanwhile, or not to Windows' liking: asked where Windows puts it, as before.
+            catch (Exception ex) { Log.Info($"Windows Hello over the window: {ex.Message}"); }
+        }
+        return await KeyAsync(text, create, 0);
+    }
+
+    static async Task<byte[]?> KeyAsync(byte[] text, bool create, nint over)
+    {
         var opened = await KeyCredentialManager.OpenAsync(Name);
         if (opened.Status == KeyCredentialStatus.NotFound && create)
             opened = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100) && over != 0

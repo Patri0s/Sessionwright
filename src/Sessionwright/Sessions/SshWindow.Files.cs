@@ -184,7 +184,6 @@ public partial class SshWindow
 
     (SftpEntry Entry, Point At)? _pressed; // where a drag may begin
     bool _dragging; // one of this panel's: not dropped back on this window
-    readonly List<string> _dragged = []; // folders here a dragged file waits in for whom it was dropped on
 
     void FilesList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>
         _pressed = (e.OriginalSource as FrameworkElement)?.DataContext is SftpEntry entry ? (entry, e.GetPosition(FilesList)) : null;
@@ -198,11 +197,14 @@ public partial class SshWindow
         // The name comes from the server: one that Windows cannot have (or that leads out of the folder) is not dragged.
         if (entry.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return;
         FilesList.ReleaseMouseCapture();
-        var folder = Path.Combine(Path.GetTempPath(), "Sessionwright-" + Path.GetRandomFileName());
-        _dragged.Add(folder);
+        var folder = FileDrag.NewFolder();
         (_dragging, View.AllowExternalDrop) = (true, false); // the terminal would send it back to the server
-        try { new FileDrag(Path.Combine(folder, entry.Name), () => FetchDraggedAsync(entry, folder), () => Dispatcher.BeginInvoke(() => DropDragged(folder))).Run(); }
-        finally { (_dragging, View.AllowExternalDrop) = (false, true); }
+        try { new FileDrag(Path.Combine(folder, entry.Name), () => FetchDraggedAsync(entry, folder), () => _ = FileDrag.DeleteAsync(folder)).Run(); }
+        finally
+        {
+            _dragging = false;
+            if (!_closed.IsCancellationRequested) View.AllowExternalDrop = true; // closed while a program waited for the file: gone
+        }
     }
 
     // ponytail: through a folder here, so it is written twice; streaming it to Explorer needs SFTP reads of our own.
@@ -215,19 +217,12 @@ public partial class SshWindow
             return false;
         }
         // Explorer shows that it arrived; only a failure is said here.
-        return await CopyAsync((jump, config) => Ssh.ScpDownloadArguments(Connection.Host, Connection.Port, User, entry.Path, folder, KeyFile, jump, config), "downloading a dragged item from the server",
+        var whole = await CopyAsync((jump, config) => Ssh.ScpDownloadArguments(Connection.Host, Connection.Port, User, entry.Path, folder, KeyFile, jump, config), "downloading a dragged item from the server",
             Loc.Format("ScpGettingTitle", Connection.Title), null, "", Loc.Format("ScpNotGotTitle", Connection.Title));
-    }
-
-    /// <summary>
-    /// Deletes what a drag brought here: once Explorer has copied it, else when the window closes (another program may
-    /// open the file from there after the drop).
-    /// </summary>
-    void DropDragged(string folder)
-    {
-        _dragged.Remove(folder);
-        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Info($"A dragged file stays in {folder}: {ex.Message}"); }
+        // A folder with a file that could not be read: what came is given, as the menu's download leaves it.
+        if (whole || !_closed.IsCancellationRequested && Directory.Exists(Path.Combine(folder, entry.Name))) return true;
+        _ = FileDrag.DeleteAsync(folder);
+        return false;
     }
 
     void FilesUpload_Click(object sender, RoutedEventArgs e)

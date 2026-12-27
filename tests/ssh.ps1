@@ -341,7 +341,8 @@ try {
 
     # Out of the panel: an Explorer window on an empty folder, beside the terminal.
     $drop = Join-Path $run 'dragged out'; New-Item -ItemType Directory $drop | Out-Null
-    $waiting = { @(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'Sessionwright-*') }
+    [IO.File]::WriteAllText("$drop\saw.cmd", "@if exist %1 (echo there>`"%~dp0saw.txt`") else (echo missing>`"%~dp0saw.txt`")`r`n")
+    $waiting = { @(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'Sessionwright-drag-*') }
     $before = (& $waiting).Count
     Start-Process explorer.exe "`"$drop`""
     $shell = New-Object -ComObject Shell.Application
@@ -366,6 +367,16 @@ try {
         Wait-For { (& $waiting).Count -eq $before } 'the dragged folder''s copy in Temp to go' 15 | Out-Null
         Check $true 'nothing of them stays in Temp'
         Shot $explorer '10-dragged-out'
+        # On a program in that window, which is started with the file: it has to be there by then. It keeps its copy in Temp.
+        $cmd = Wait-For { $explorer.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($Ae::ControlTypeProperty, $CT::ListItem))) |
+            Where-Object { $_.Current.Name -like 'saw*' -and $_.Current.BoundingRectangle.Width -gt 50 } | Select-Object -First 1 } 'the program in the Explorer window' 10
+        $at = $cmd.Current.BoundingRectangle
+        $kept = (& $waiting).FullName
+        Drag-To (Inside $list $CT::ListItem 'report.bin') ([int]($at.Left + 60)) ([int]($at.Top + $at.Height / 2))
+        Wait-For { Test-Path "$drop\saw.txt" } 'the program to start' 20 | Out-Null
+        Start-Sleep -Milliseconds 500
+        Check ((Get-Content "$drop\saw.txt") -eq 'there') 'a program it is dropped on finds the file'
+        & $waiting | Where-Object { $kept -notcontains $_.FullName } | Remove-Item -Recurse
         # Back on the window it came from.
         $copies = @(Get-Content (Join-Path $run 'sessionwright.log') | Select-String 'with scp').Count
         $r = $list.Current.BoundingRectangle

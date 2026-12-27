@@ -14,6 +14,8 @@ static class Pump
             var frame = new DispatcherFrame();
             task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
             Dispatcher.PushFrame(frame);
+            // The app is closing: the task may need this thread to end, and waiting for it here would keep the process.
+            if (!task.IsCompleted) throw new OperationCanceledException();
         }
         return task.GetAwaiter().GetResult();
     }

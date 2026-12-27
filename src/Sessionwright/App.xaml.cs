@@ -166,6 +166,7 @@ public partial class App : Application
         if (e.Args.Contains(Tray.BackgroundArgument) && Store.Data.Settings.RunInTray) new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
         else window.Show();
         Tray.Apply(window);
+        _ = Task.Run(FileDrag.DeleteOld);
         foreach (var warning in Store.Warnings) Log.Warn(warning);
         if (Store.Recovered is { } recovered)
         {
