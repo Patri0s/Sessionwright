@@ -1,7 +1,11 @@
 using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Interop;
 using Windows.Foundation;
+using Windows.Foundation.Metadata;
 using Windows.Security.Credentials;
 using Windows.Security.Cryptography;
+using Windows.UI;
 
 namespace Sessionwright;
 
@@ -38,15 +42,21 @@ static class WindowsHello
 
     static async Task<byte[]?> KeyAsync(byte[] text, bool create)
     {
+        var over = PromptWindow(); // before the first await: the window it was asked from, on its thread
         var opened = await KeyCredentialManager.OpenAsync(Name);
         if (opened.Status == KeyCredentialStatus.NotFound && create)
-            opened = await KeyCredentialManager.RequestCreateAsync(Name, KeyCredentialCreationOption.FailIfExists);
+            opened = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100) && over != 0
+                ? await KeyCredentialManager.RequestCreateForWindowAsync(new WindowId((ulong)over), Name, KeyCredentialCreationOption.FailIfExists)
+                : await KeyCredentialManager.RequestCreateAsync(Name, KeyCredentialCreationOption.FailIfExists);
         if (opened.Status != KeyCredentialStatus.Success)
         {
             Log.Info($"Windows Hello: {opened.Status}");
             return null;
         }
-        var signed = await opened.Credential.RequestSignAsync(CryptographicBuffer.CreateFromByteArray(text));
+        var data = CryptographicBuffer.CreateFromByteArray(text);
+        var signed = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100) && over != 0
+            ? await opened.Credential.RequestSignForWindowAsync(new WindowId((ulong)over), data)
+            : await opened.Credential.RequestSignAsync(data);
         if (signed.Status != KeyCredentialStatus.Success)
         {
             Log.Info($"Windows Hello: {signed.Status}");
@@ -54,6 +64,19 @@ static class WindowsHello
         }
         CryptographicBuffer.CopyToByteArray(signed.Result, out var signature);
         return SHA256.HashData(signature);
+    }
+
+    /// <summary>
+    /// The window Hello's prompt belongs to, so that it opens on its screen: the one in use, else the main window. 0
+    /// when none is on screen (a link that starts the app) or Windows has no such prompt (before Windows 11 24H2): the
+    /// prompt then opens where Windows puts it.
+    /// </summary>
+    static nint PromptWindow()
+    {
+        if (!ApiInformation.IsMethodPresent("Windows.Security.Credentials.KeyCredential", "RequestSignForWindowAsync")) return 0;
+        var window = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Application.Current?.MainWindow;
+        return window is { IsVisible: true } && window.WindowState != WindowState.Minimized
+            ? new WindowInteropHelper(window).Handle : 0; // a WindowId is made of it
     }
 
     /// <summary>Sessionwright's key pair out of Hello (uninstalling with the data).</summary>
