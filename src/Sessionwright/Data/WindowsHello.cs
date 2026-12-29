@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Interop;
@@ -42,28 +43,40 @@ static class WindowsHello
 
     static async Task<byte[]?> KeyAsync(byte[] text, bool create)
     {
-        var over = PromptWindow(); // before the first await: the window it was asked from, on its thread
-        if (over != 0)
+        // Made before the first await: over the window it was asked from, on its thread. Asked once, whatever comes of it:
+        // a second try after a failure would be a second prompt in a row; the master password stays the way in.
+        var window = PromptWindow();
+        var place = window != 0 ? Try(() => Place(window), null) : null;
+        // Windows disables the prompt's owner, which is the empty window: the one under it is disabled here, so that it is
+        // not closed or used meanwhile. (EnableWindow tells whether it was disabled before: then it stays so.)
+        var disabled = place != null && !EnableWindow(window, false);
+        try { return await KeyAsync(text, create, place); }
+        finally
         {
-            try { return await KeyAsync(text, create, over); }
-            // Closed meanwhile, or not to Windows' liking: asked where Windows puts it, as before.
-            catch (Exception ex) { Log.Info($"Windows Hello over the window: {ex.Message}"); }
+            if (disabled) EnableWindow(window, true); // first: the focus goes back to it when the empty one goes
+            place?.Dispose();
         }
-        return await KeyAsync(text, create, 0);
     }
 
-    static async Task<byte[]?> KeyAsync(byte[] text, bool create, nint over)
+    static async Task<byte[]?> KeyAsync(byte[] text, bool create, HwndSource? place)
     {
+        // Looked at before each prompt: gone with its window meanwhile, the prompt opens where Windows puts it.
+        nint Over() => place is { IsDisposed: false } ? place.Handle : 0;
         var opened = await KeyCredentialManager.OpenAsync(Name);
         if (opened.Status == KeyCredentialStatus.NotFound && create)
-            opened = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100) && over != 0
-                ? await KeyCredentialManager.RequestCreateForWindowAsync(new WindowId((ulong)over), Name, KeyCredentialCreationOption.FailIfExists)
+        {
+            Log.Info("Windows Hello: asked to make the key pair");
+            opened = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100) && Over() is var owner and not 0
+                ? await KeyCredentialManager.RequestCreateForWindowAsync(new WindowId((ulong)owner), Name, KeyCredentialCreationOption.FailIfExists)
                 : await KeyCredentialManager.RequestCreateAsync(Name, KeyCredentialCreationOption.FailIfExists);
+        }
         if (opened.Status != KeyCredentialStatus.Success)
         {
             Log.Info($"Windows Hello: {opened.Status}");
             return null;
         }
+        var over = Over();
+        Log.Info(over != 0 ? "Windows Hello: asked over the window" : "Windows Hello: asked where Windows puts it");
         var data = CryptographicBuffer.CreateFromByteArray(text);
         var signed = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100) && over != 0
             ? await opened.Credential.RequestSignForWindowAsync(new WindowId((ulong)over), data)
@@ -78,17 +91,39 @@ static class WindowsHello
     }
 
     /// <summary>
-    /// The window Hello's prompt belongs to, so that it opens on its screen: the one in use, else the main window. 0
-    /// when none is on screen (a link that starts the app) or Windows has no such prompt (before Windows 11 24H2): the
-    /// prompt then opens where Windows puts it.
+    /// The window Hello is asked from: the one in use, else the main window. 0 when none is on screen (a link that starts
+    /// the app) or Windows has no such prompt (before Windows 11 24H2): the prompt then opens where Windows puts it.
     /// </summary>
     static nint PromptWindow()
     {
         if (!ApiInformation.IsMethodPresent("Windows.Security.Credentials.KeyCredential", "RequestSignForWindowAsync")) return 0;
         var window = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Application.Current?.MainWindow;
-        return window is { IsVisible: true } && window.WindowState != WindowState.Minimized
-            ? new WindowInteropHelper(window).Handle : 0; // a WindowId is made of it
+        return window is { IsVisible: true } && window.WindowState != WindowState.Minimized ? Native.Handle(window) : 0;
     }
+
+    /// <summary>
+    /// The prompt's owner. Windows centres the prompt on it and lets nobody move it, so it is an empty window over the
+    /// whole screen that <paramref name="over"/> is on: the middle of that screen, wherever the window is on it.
+    /// </summary>
+    internal static HwndSource Place(nint over)
+    {
+        var area = System.Windows.Forms.Screen.FromHandle(over).WorkingArea;
+        var place = new HwndSource(new HwndSourceParameters("Sessionwright", area.Width, area.Height)
+        {
+            PositionX = area.X, PositionY = area.Y, ParentWindow = over, // above it, and the prompt above both
+            WindowStyle = unchecked((int)0x80000000), // WS_POPUP
+            ExtendedWindowStyle = 0x08000000 | 0x80 | 0x20, // NOACTIVATE, TOOLWINDOW, TRANSPARENT: clicks go through it
+            UsesPerPixelOpacity = true, // with nothing in it: not seen
+        });
+        ShowWindow(place.Handle, 8 /* SW_SHOWNA */); // the prompt is not tied to a hidden one
+        // Rescaled on the way to a screen with another scale: the prompt would be off the middle.
+        if (Native.Bounds(place.Handle) != area) SetWindowPos(place.Handle, 0, area.X, area.Y, area.Width, area.Height, 0x0004 | 0x0010 /* NOZORDER, NOACTIVATE */);
+        return place;
+    }
+
+    [DllImport("user32.dll")] static extern bool ShowWindow(nint h, int cmd);
+    [DllImport("user32.dll")] static extern bool EnableWindow(nint h, bool enable);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(nint h, nint after, int x, int y, int cx, int cy, uint flags);
 
     /// <summary>Sessionwright's key pair out of Hello (uninstalling with the data).</summary>
     public static void Delete() => Try(() => Wait(KeyCredentialManager.DeleteAsync(Name).AsTask().ContinueWith(_ => true)), false);

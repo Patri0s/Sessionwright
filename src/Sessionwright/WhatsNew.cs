@@ -15,6 +15,11 @@ static class WhatsNew
     /// </summary>
     internal static readonly (string Day, (string En, string Pl)[] Items)[] Entries =
     [
+        ("2026-12-29",
+        [
+            ("Windows Hello asks once when several connections need the master password together, and on Windows 11 24H2 and later its prompt opens in the middle of the screen Sessionwright is on.",
+             "Windows Hello pyta raz, gdy kilka połączeń naraz potrzebuje hasła głównego, a w Windows 11 24H2 i nowszych jego okno otwiera się na środku ekranu, na którym jest Sessionwright."),
+        ]),
         ("2026-12-27",
         [
             ("A file or folder can be dragged out of the terminal's file panel to Explorer or the desktop: it is downloaded from the server where you drop it.",

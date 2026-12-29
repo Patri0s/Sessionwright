@@ -56,7 +56,7 @@ public static class MasterPassword
 
     static bool Fits(MasterProtection m, byte[] key) => Importer.ExportProtection.Open(key, m.Check) == CheckText;
 
-    static bool Holds(MasterProtection m) => _key != null && _of == m;
+    public static bool Holds(MasterProtection m) => _key != null && _of == m;
 
     /// <summary>The key of <paramref name="m"/> is in memory, asked for when it was not.</summary>
     public static bool Ensure(MasterProtection m) => Holds(m) || (Ask?.Invoke() == true && Holds(m));

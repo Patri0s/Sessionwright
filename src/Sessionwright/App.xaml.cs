@@ -214,12 +214,20 @@ public partial class App : Application
 
     static bool Unlock(MasterProtection master)
     {
+        // Unlocked while this request waited its turn (several connections at once): not asked a second time.
+        if (MasterPassword.Holds(master)) return true;
+        // Before Hello: right after its prompt none of the windows may be active yet.
+        var owner = Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Current.MainWindow;
+        var shown = owner != null && Native.Handle(owner) != 0;
         // Hello cancelled: the master password, as without it.
         if (MasterPassword.TryRemembered(master) || MasterPassword.TryHello(master)) return true;
-        var owner = Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Current.MainWindow;
         string? error = null;
-        while (PasswordPrompt.AskMaster(owner, error) is var (password, remember))
+        while (true)
         {
+            // Entered for another request that shared Hello's prompt; or the window is gone, or the app is: nobody to ask.
+            if (MasterPassword.Holds(master)) return true;
+            if (IsExiting || Current.Dispatcher.HasShutdownStarted || shown && Native.Handle(owner!) == 0) return false;
+            if (PasswordPrompt.AskMaster(owner, error) is not var (password, remember)) return false;
             if (MasterPassword.TryUnlock(master, password))
             {
                 if (remember) MasterPassword.Remember(master);
@@ -227,7 +235,6 @@ public partial class App : Application
             }
             error = Loc.Get("MasterWrong");
         }
-        return false;
     }
 
     static FrameworkElement? Descendant(DependencyObject root, string name)
